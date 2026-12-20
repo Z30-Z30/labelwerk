@@ -6,61 +6,13 @@ import { UsbDeviceScanner } from './Printer/UsbDeviceScanner'
 import { LogViewer } from './LogViewer'
 import { LOCALE_NAMES, setLocale as setI18nLocale, getLocale, type Locale } from '../lib/i18n'
 import { useTranslation } from '../hooks/useTranslation'
-
-interface AppSettings {
-  language: string
-  autoSave: boolean
-  autoSaveInterval: number
-  showRulers: boolean
-  snapToObjects: boolean
-  defaultFontFamily: string
-  defaultFontSize: number
-  defaultBarColor: string
-  defaultBgColor: string
-  printMargin: number
-  printCopies: number
-  highQualityPrint: boolean
-  canvasZoom: number
-  gridSize: number
-  undoSteps: number
-}
-
-const DEFAULT_SETTINGS: AppSettings = {
-  language: 'de',
-  autoSave: true,
-  autoSaveInterval: 30,
-  showRulers: true,
-  snapToObjects: true,
-  defaultFontFamily: 'Arial',
-  defaultFontSize: 20,
-  defaultBarColor: '#000000',
-  defaultBgColor: '#ffffff',
-  printMargin: 0,
-  printCopies: 1,
-  highQualityPrint: false,
-  canvasZoom: 100,
-  gridSize: 20,
-  undoSteps: 50,
-}
-
-const STORAGE_KEY = 'ptouch-settings'
-
-export function loadSettings(): AppSettings {
-  try {
-    const stored = localStorage.getItem(STORAGE_KEY)
-    return stored ? { ...DEFAULT_SETTINGS, ...JSON.parse(stored) } : DEFAULT_SETTINGS
-  } catch { return DEFAULT_SETTINGS }
-}
-
-export function saveSettings(settings: AppSettings) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(settings))
-}
+import { DEFAULT_SETTINGS, saveSettings, type AppSettings } from '../lib/settings'
 
 const FONTS = ['Arial', 'Helvetica', 'Courier New', 'Georgia', 'Times New Roman', 'Verdana', 'Trebuchet MS', 'Impact', 'Comic Sans MS']
 const LANGUAGES = Object.entries(LOCALE_NAMES).map(([id, label]) => ({ id, label }))
 
+// Mounted only while open, so unsaved edits are discarded on cancel.
 interface Props {
-  open: boolean
   onClose: () => void
   settings: AppSettings
   onSettingsChange: (settings: AppSettings) => void
@@ -72,20 +24,16 @@ interface Props {
   printMode: 'webusb' | 'system' | 'network'
   onPrintModeChange: (mode: 'webusb' | 'system' | 'network') => void
   printerConnected: boolean
-  printerDetectedModel?: string
-  onPrinterConnect: () => void
-  onPrinterDisconnect: () => void
+  onPrinterConnect: (device?: USBDevice) => void
   isWebUsbSupported: boolean
   printerDevice: USBDevice | null
 }
 
-export function SettingsDialog({ open, onClose, settings, onSettingsChange, printer, onPrinterChange, dark, darkPreference, onDarkPreferenceChange, printMode, onPrintModeChange, printerConnected, printerDetectedModel, onPrinterConnect, onPrinterDisconnect, isWebUsbSupported, printerDevice }: Props) {
+export function SettingsDialog({ onClose, settings, onSettingsChange, printer, onPrinterChange, dark, darkPreference, onDarkPreferenceChange, printMode, onPrintModeChange, printerConnected, onPrinterConnect, isWebUsbSupported, printerDevice }: Props) {
   const { t } = useTranslation()
   const [local, setLocal] = useState<AppSettings>(settings)
   const [tab, setTab] = useState<'general' | 'printer' | 'editor' | 'print' | 'log' | 'about'>('general')
   const importRef = useRef<HTMLInputElement>(null)
-
-  if (!open) return null
 
   const update = <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => {
     setLocal(s => ({ ...s, [key]: value }))
@@ -276,9 +224,10 @@ export function SettingsDialog({ open, onClose, settings, onSettingsChange, prin
                     <UsbDeviceScanner
                       isSupported={isWebUsbSupported}
                       activeDevice={printerConnected ? printerDevice : null}
-                      onSelect={async (device, model) => {
+                      onSelect={(device, model) => {
                         if (model) onPrinterChange(model)
-                        onPrinterConnect()
+                        // Connect to the chosen device directly — no second chooser
+                        onPrinterConnect(device)
                       }}
                     />
                   </div>
@@ -571,7 +520,7 @@ export function SettingsDialog({ open, onClose, settings, onSettingsChange, prin
   )
 }
 
-// Network settings sub-component (must be defined before SettingsDialog uses it)
+// Network settings sub-component
 function NetworkSettings({ printer, onPrinterChange }: { printer: PrinterModel; onPrinterChange: (p: PrinterModel) => void }) {
   const { t } = useTranslation()
   const [url, setUrl] = useState(getNetworkUrl())
@@ -717,4 +666,3 @@ function NetworkSettings({ printer, onPrinterChange }: { printer: PrinterModel; 
   )
 }
 
-export type { AppSettings }

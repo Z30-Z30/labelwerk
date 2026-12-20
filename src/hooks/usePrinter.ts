@@ -1,10 +1,8 @@
 import { useState, useCallback, useEffect } from 'react'
 import type { PrinterState } from '../types'
-import { connectPrinter, disconnectPrinter, sendData, isWebUSBSupported } from '../lib/printer/webusb'
-import { PRINTER_MODELS, findPrinterByProductId, type PrinterModel } from '../lib/printer/labels'
+import { connectPrinter, disconnectPrinter, sendData, isWebUSBSupported, BROTHER_VENDOR_ID } from '../lib/printer/webusb'
+import { findPrinterByProductId, type PrinterModel } from '../lib/printer/labels'
 import { logger } from '../lib/logger'
-
-const BROTHER_VENDOR_ID = 0x04f9
 
 export function usePrinter(onPrinterDetected?: (model: PrinterModel) => void) {
   const [state, setState] = useState<PrinterState>({
@@ -54,7 +52,8 @@ export function usePrinter(onPrinterDetected?: (model: PrinterModel) => void) {
     }
   }, [onPrinterDetected])
 
-  const connect = useCallback(async () => {
+  // Pass an already paired device to connect without showing the chooser again
+  const connect = useCallback(async (pairedDevice?: USBDevice) => {
     if (!isWebUSBSupported()) {
       setState(s => ({
         ...s,
@@ -67,7 +66,7 @@ export function usePrinter(onPrinterDetected?: (model: PrinterModel) => void) {
     setState(s => ({ ...s, status: 'connecting' }))
 
     try {
-      const device = await connectPrinter()
+      const device = await connectPrinter(pairedDevice)
       setState({ connected: true, device, status: 'idle' })
 
       // Identify the connected printer model
@@ -92,7 +91,11 @@ export function usePrinter(onPrinterDetected?: (model: PrinterModel) => void) {
 
   const disconnect = useCallback(async () => {
     if (state.device) {
-      try { await disconnectPrinter(state.device) } catch {}
+      try {
+        await disconnectPrinter(state.device)
+      } catch (err) {
+        logger.warn('usb', 'Trennen fehlgeschlagen', err)
+      }
     }
     setState({ connected: false, device: null, status: 'idle' })
   }, [state.device])
@@ -101,7 +104,7 @@ export function usePrinter(onPrinterDetected?: (model: PrinterModel) => void) {
     async (data: Uint8Array) => {
       if (!state.device || !state.connected) {
         setState(s => ({ ...s, status: 'error', error: 'Drucker nicht verbunden' }))
-        return
+        throw new Error('Drucker nicht verbunden')
       }
       setState(s => ({ ...s, status: 'printing' }))
       logger.info('print', `Druckauftrag gestartet (${data.length} Bytes)`)
@@ -112,6 +115,7 @@ export function usePrinter(onPrinterDetected?: (model: PrinterModel) => void) {
       } catch (err) {
         logger.error('print', 'Druckfehler', err)
         setState(s => ({ ...s, status: 'error', error: err instanceof Error ? err.message : 'Druckfehler' }))
+        throw err // let the print dialog show the failure instead of closing silently
       }
     },
     [state.device, state.connected],

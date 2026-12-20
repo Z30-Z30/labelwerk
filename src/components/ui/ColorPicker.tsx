@@ -179,14 +179,24 @@ export function ColorPicker({ value, onChange, allowTransparent, onTransparent, 
   const popupRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
 
+  // Follow the value from outside (e.g. another object was selected)
+  const [lastValue, setLastValue] = useState(value)
+  if (value !== lastValue) {
+    setLastValue(value)
+    if (value) setHex(value)
+  }
+
   const [r, g, b] = hexToRgb(hex)
   const [hue, sat, val] = rgbToHsv(r, g, b)
   const [h, s, l] = rgbToHsl(r, g, b)
   const [c, m, y, k] = rgbToCmyk(r, g, b)
 
-  useEffect(() => { if (value && value !== hex) setHex(value) }, [value])
-  useEffect(() => {
-    if (!open) return
+  const togglePopup = () => {
+    if (open) {
+      setOpen(false)
+      addRecentColor(hex)
+      return
+    }
     setRecentColors(loadRecentColors())
     // Calculate best position for popup
     if (triggerRef.current) {
@@ -195,22 +205,14 @@ export function ColorPicker({ value, onChange, allowTransparent, onTransparent, 
       const spaceBelow = window.innerHeight - rect.bottom
       const spaceAbove = rect.top
       const spaceRight = window.innerWidth - rect.left
-      const spaceLeft = rect.right
 
-      const pos: typeof popupPos = {}
-      if (spaceBelow >= popH || spaceBelow >= spaceAbove) {
-        pos.top = '100%'
-      } else {
-        pos.bottom = '100%'
-      }
-      if (spaceRight >= popW) {
-        pos.left = '0'
-      } else {
-        pos.right = '0'
-      }
-      setPopupPos(pos)
+      setPopupPos({
+        ...(spaceBelow >= popH || spaceBelow >= spaceAbove ? { top: '100%' } : { bottom: '100%' }),
+        ...(spaceRight >= popW ? { left: '0' } : { right: '0' }),
+      })
     }
-  }, [open])
+    setOpen(true)
+  }
 
   useEffect(() => {
     if (!open) return
@@ -235,7 +237,7 @@ export function ColorPicker({ value, onChange, allowTransparent, onTransparent, 
       <div className="flex items-center gap-2">
         <button
           ref={triggerRef}
-          onClick={() => setOpen(!open)}
+          onClick={togglePopup}
           className="w-10 h-8 rounded border border-gray-300 cursor-pointer shrink-0"
           style={{ backgroundColor: isTransparent ? 'transparent' : hex }}
           title={hex}

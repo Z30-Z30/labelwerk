@@ -9,7 +9,8 @@
  * - Die-cut media = 0x0B, continuous = 0x0A
  */
 
-import { mmToPx, DISPLAY_SCALE } from './labels'
+import type { Canvas } from 'fabric'
+import { mmToPx } from './labels'
 
 interface RasterOptions {
   labelWidthMm: number
@@ -20,6 +21,7 @@ interface RasterOptions {
 // QL-700 print head
 const DEVICE_PX = 720
 const BYTES_PER_ROW = 90 // 720 / 8
+const INVALIDATE_BYTES = 200
 
 // Right-margin offset per label width (from brother_ql labels.py)
 const OFFSET_R: Record<number, number> = { 62: 12, 29: 6, 17: 0 }
@@ -34,74 +36,58 @@ const OFFSET_R: Record<number, number> = { 62: 12, 29: 6, 17: 0 }
  * This avoids Canvas2D transform issues and devicePixelRatio problems.
  */
 export function exportCanvasForPrint(
-  fabricCanvas: any,
+  fabricCanvas: Canvas,
   labelWidthMm: number,
   printLengthPx: number,
 ): ImageData {
   // Deselect all objects to avoid printing selection handles
-  const activeObj = fabricCanvas.getActiveObject?.()
-  fabricCanvas.discardActiveObject?.()
-  fabricCanvas.renderAll?.()
+  const activeObj = fabricCanvas.getActiveObject()
+  fabricCanvas.discardActiveObject()
+  fabricCanvas.renderAll()
 
-  // Read source pixels directly from the Fabric lower canvas
-  const srcEl = fabricCanvas.lowerCanvasEl as HTMLCanvasElement
+  // Read source pixels directly from the Fabric lower canvas.
+  // Its backing store may be scaled by devicePixelRatio; sampling by ratio
+  // below makes that irrelevant.
+  const srcEl = fabricCanvas.lowerCanvasEl
   const srcCtx = srcEl.getContext('2d')!
   const srcW = srcEl.width
   const srcH = srcEl.height
-  const srcData = srcCtx.getImageData(0, 0, srcW, srcH).data
+  const srcPixels = new Uint32Array(srcCtx.getImageData(0, 0, srcW, srcH).data.buffer)
 
   // Restore selection after reading pixels
   if (activeObj) {
     fabricCanvas.setActiveObject(activeObj)
-    fabricCanvas.renderAll?.()
+    fabricCanvas.renderAll()
   }
 
-  // Destination: 720 x printLengthPx
+  // Destination: 720 x printLengthPx, white
   const dstW = DEVICE_PX
   const dstH = printLengthPx
   const dst = new Uint8ClampedArray(dstW * dstH * 4)
-  // Fill white
-  for (let i = 0; i < dst.length; i += 4) {
-    dst[i] = 255; dst[i + 1] = 255; dst[i + 2] = 255; dst[i + 3] = 255
-  }
+  const dstPixels = new Uint32Array(dst.buffer)
+  dstPixels.fill(0xffffffff)
 
   // Right-alignment offset
   const labelDots = mmToPx(labelWidthMm)
   const offsetR = OFFSET_R[labelWidthMm] ?? 0
   const xStart = DEVICE_PX - labelDots + offsetR
+  const xFirst = Math.max(xStart, 0) // labels wider than the print head are clipped
+  const xEnd = Math.min(xStart + labelDots, dstW)
 
-  // Scaling factors: display pixels → print pixels
-  // We need to account for potential devicePixelRatio in the source canvas
-  // The editor sets canvas dimensions via Fabric, which may apply DPR internally
-  // So we derive the scale from the physical label dimensions:
-  const expectedSrcW = Math.round(printLengthPx * DISPLAY_SCALE) // expected display width
-  const expectedSrcH = Math.round(labelDots * DISPLAY_SCALE)     // expected display height
-  // Use actual source dimensions vs expected to detect DPR scaling
-  const dprX = srcW / expectedSrcW
-  const dprY = srcH / expectedSrcH
-
-  // Transpose: dst(dx, dy) ← src(sy, sx) with scaling
+  // Transpose with nearest-neighbour scaling: dst(dx, dy) ← src(sy, sx)
   // dx = across label width (0..719), maps to source Y
   // dy = along label length (0..printLengthPx-1), maps to source X
+  const srcRowOffset = new Int32Array(Math.max(0, xEnd - xStart))
+  for (let dx = xFirst; dx < xEnd; dx++) {
+    const sy = Math.min(Math.floor(((dx - xStart) / labelDots) * srcH), srcH - 1)
+    srcRowOffset[dx - xStart] = sy * srcW
+  }
+
   for (let dy = 0; dy < dstH; dy++) {
-    // Source X = dy scaled to source width
-    const sx = (dy / dstH) * srcW
-
-    for (let dx = xStart; dx < xStart + labelDots && dx < dstW; dx++) {
-      // Source Y = (dx - xStart) scaled to source height
-      const sy = ((dx - xStart) / labelDots) * srcH
-
-      // Nearest-neighbor sampling
-      const srcX = Math.min(Math.floor(sx), srcW - 1)
-      const srcY = Math.min(Math.floor(sy), srcH - 1)
-
-      const srcIdx = (srcY * srcW + srcX) * 4
-      const dstIdx = (dy * dstW + dx) * 4
-
-      dst[dstIdx]     = srcData[srcIdx]
-      dst[dstIdx + 1] = srcData[srcIdx + 1]
-      dst[dstIdx + 2] = srcData[srcIdx + 2]
-      dst[dstIdx + 3] = srcData[srcIdx + 3]
+    const sx = Math.min(Math.floor((dy / dstH) * srcW), srcW - 1)
+    const dstRow = dy * dstW
+    for (let dx = xFirst; dx < xEnd; dx++) {
+      dstPixels[dstRow + dx] = srcPixels[srcRowOffset[dx - xStart] + sx]
     }
   }
 
@@ -151,52 +137,58 @@ export function generateRasterCommands(
   const printLengthPx = mmToPx(printLengthMm)
   const feedMargin = isContinuous ? 35 : 0
 
-  const commands: number[] = []
+  const header = [
+    // 2. Initialize: ESC @
+    0x1b, 0x40,
 
-  // 1. Invalidate: 200 null bytes
-  for (let i = 0; i < 200; i++) commands.push(0x00)
+    // (QL-700: NO mode_setting, NO compression command)
 
-  // 2. Initialize
-  commands.push(0x1b, 0x40) // ESC @
+    // 3. Media & Quality: ESC i z
+    0x1b, 0x69, 0x7a,
+    isContinuous ? 0xc6 : 0xce, // valid flags
+    isContinuous ? 0x0a : 0x0b, // media type
+    labelWidthMm & 0xff,
+    isContinuous ? 0x00 : (labelHeightMm & 0xff),
+    printLengthPx & 0xff,
+    (printLengthPx >> 8) & 0xff,
+    (printLengthPx >> 16) & 0xff,
+    (printLengthPx >> 24) & 0xff,
+    0x00, // first page
+    0x00, // reserved
 
-  // (QL-700: NO mode_setting, NO compression command)
+    // 4. Auto cut ON
+    0x1b, 0x69, 0x4d, 0x40,
 
-  // 3. Media & Quality
-  commands.push(0x1b, 0x69, 0x7a) // ESC i z
-  const validFlags = isContinuous ? 0xc6 : 0xce
-  commands.push(validFlags)
-  commands.push(isContinuous ? 0x0a : 0x0b) // media type
-  commands.push(labelWidthMm & 0xff)
-  commands.push(isContinuous ? 0x00 : (labelHeightMm! & 0xff))
-  commands.push(printLengthPx & 0xff)
-  commands.push((printLengthPx >> 8) & 0xff)
-  commands.push((printLengthPx >> 16) & 0xff)
-  commands.push((printLengthPx >> 24) & 0xff)
-  commands.push(0x00) // first page
-  commands.push(0x00) // reserved
+    // 5. Cut every 1 label
+    0x1b, 0x69, 0x41, 0x01,
 
-  // 4. Auto cut ON
-  commands.push(0x1b, 0x69, 0x4d, 0x40)
+    // 6. Expanded mode: cut at end, 300dpi
+    0x1b, 0x69, 0x4b, 0x08,
 
-  // 5. Cut every 1 label
-  commands.push(0x1b, 0x69, 0x41, 0x01)
+    // 7. Margins
+    0x1b, 0x69, 0x64, feedMargin & 0xff, (feedMargin >> 8) & 0xff,
+  ]
 
-  // 6. Expanded mode: cut at end, 300dpi
-  commands.push(0x1b, 0x69, 0x4b, 0x08)
+  // One pre-sized buffer instead of pushing ~100k numbers one by one.
+  const ROW_SIZE = 3 + BYTES_PER_ROW
+  const commands = new Uint8Array(INVALIDATE_BYTES + header.length + printLengthPx * ROW_SIZE + 1)
 
-  // 7. Margins
-  commands.push(0x1b, 0x69, 0x64, feedMargin & 0xff, (feedMargin >> 8) & 0xff)
+  // 1. Invalidate: 200 null bytes (the buffer is zero-initialised)
+  let pos = INVALIDATE_BYTES
+  commands.set(header, pos)
+  pos += header.length
 
   // 8. Raster data — 90 bytes per row (720px)
   for (let y = 0; y < printLengthPx; y++) {
-    commands.push(0x67, 0x00, BYTES_PER_ROW)
-    for (let b = 0; b < BYTES_PER_ROW; b++) {
-      commands.push(bitmap[y * BYTES_PER_ROW + b])
-    }
+    commands[pos] = 0x67
+    commands[pos + 1] = 0x00
+    commands[pos + 2] = BYTES_PER_ROW
+    commands.set(bitmap.subarray(y * BYTES_PER_ROW, (y + 1) * BYTES_PER_ROW), pos + 3)
+    pos += ROW_SIZE
   }
 
   // 9. Print last page
-  commands.push(0x1a)
+  commands[pos] = 0x1a
 
-  return new Uint8Array(commands)
+  return commands
 }

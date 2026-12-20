@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { LABEL_SIZES, PRINTER_MODELS, DEFAULT_PRINTER, getLabelsForPrinter, CUSTOM_LABEL_LIMITS, type PrinterModel } from '../../lib/printer/labels'
+import { PRINTER_MODELS, getLabelsForPrinter, mmToPx, CUSTOM_LABEL_LIMITS, type PrinterModel } from '../../lib/printer/labels'
 import type { LabelSize } from '../../types'
 import { ScrubInput } from '../ui/ScrubInput'
 import { Settings2 } from 'lucide-react'
@@ -27,7 +27,6 @@ export function LabelSizeSelector({ selected, onChange, printer, onPrinterChange
   const applyCustom = () => {
     const w = Math.max(CUSTOM_LABEL_LIMITS.minWidthMm, Math.min(maxW, customW))
     const h = customContinuous ? null : Math.max(CUSTOM_LABEL_LIMITS.minLengthMm, Math.min(CUSTOM_LABEL_LIMITS.maxLengthMm, customH))
-    const mmToPx = (mm: number) => Math.round((mm / 25.4) * 300)
     const size: LabelSize = {
       id: `custom-${w}x${h ?? 'endlos'}`,
       name: `Eigenes Format`,

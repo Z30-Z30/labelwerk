@@ -11,20 +11,21 @@
  * 4. Call window.print() → OS print dialog → CUPS → printer
  */
 
+import type { Canvas } from 'fabric'
 import { logger } from '../logger'
-import { DISPLAY_SCALE, pxToMm } from './labels'
+import { DISPLAY_SCALE } from './labels'
 
 export function systemPrint(
-  fabricCanvas: any,
+  fabricCanvas: Canvas,
   labelWidthMm: number,
   labelLengthMm: number,
 ) {
   logger.info('print', `System-Druck gestartet: ${labelWidthMm}x${labelLengthMm}mm`)
 
   // Deselect to avoid printing selection handles
-  const activeObj = fabricCanvas.getActiveObject?.()
-  fabricCanvas.discardActiveObject?.()
-  fabricCanvas.renderAll?.()
+  const activeObj = fabricCanvas.getActiveObject()
+  fabricCanvas.discardActiveObject()
+  fabricCanvas.renderAll()
 
   // Export canvas at high resolution
   const multiplier = 1 / DISPLAY_SCALE // 2x = 300dpi
@@ -37,7 +38,7 @@ export function systemPrint(
   // Restore selection
   if (activeObj) {
     fabricCanvas.setActiveObject(activeObj)
-    fabricCanvas.renderAll?.()
+    fabricCanvas.renderAll()
   }
 
   // Open print window with exact label dimensions

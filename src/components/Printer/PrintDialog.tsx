@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import * as fabric from 'fabric'
+import { useState, useEffect } from 'react'
+import type * as fabric from 'fabric'
 import { X, Printer, AlertTriangle, Info, Settings } from 'lucide-react'
 import type { LabelSize } from '../../types'
 import { mmToPx } from '../../lib/printer/labels'
@@ -13,8 +13,8 @@ import { systemPrint } from '../../lib/printer/systemPrint'
 import { networkPrint } from '../../lib/printer/networkPrint'
 import { useTranslation } from '../../hooks/useTranslation'
 
+// Mounted only while open: preview, copies and errors start fresh every time.
 interface Props {
-  open: boolean
   onClose: () => void
   canvas: fabric.Canvas | null
   labelSize: LabelSize
@@ -28,37 +28,41 @@ interface Props {
 }
 
 export function PrintDialog({
-  open, onClose, canvas, labelSize, currentLengthMm,
+  onClose, canvas, labelSize, currentLengthMm,
   connected, device, onPrint, printMode, detectedModel, onOpenSettings,
 }: Props) {
   const { t } = useTranslation()
   const [copies, setCopies] = useState(1)
   const [printing, setPrinting] = useState(false)
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  // Snapshot of the label as it is when the dialog opens
+  const [previewUrl] = useState(() => canvas ? canvas.toDataURL({ format: 'png', multiplier: 1 }) : null)
   const [printError, setPrintError] = useState<string | null>(null)
   const [printerStatus, setPrinterStatus] = useState<PrinterStatusInfo | null>(null)
 
-  if (!open) return null
-
-  const generatePreview = () => {
-    if (!canvas) return
-    const url = canvas.toDataURL({ format: 'png', multiplier: 1 })
-    setPreviewUrl(url)
-  }
-  if (!previewUrl) setTimeout(generatePreview, 50)
-
-  const checkStatus = async () => {
-    if (!device) return
-    try {
-      const status = await requestStatus(device)
-      setPrinterStatus(status)
-      if (status.hasError) setPrintError(status.errorMessages.join(', '))
-      else setPrintError(null)
-    } catch {}
-  }
-  if (connected && device && !printerStatus) checkStatus()
+  // Ask the printer for its status (loaded media, errors) once per connection
+  useEffect(() => {
+    if (!connected || !device) return
+    let cancelled = false
+    requestStatus(device)
+      .then(status => {
+        if (cancelled) return
+        setPrinterStatus(status)
+        setPrintError(status.hasError ? status.errorMessages.join(', ') : null)
+      })
+      .catch(() => { /* status is optional — printing works without it */ })
+    return () => { cancelled = true }
+  }, [connected, device])
 
   const canPrint = printMode === 'system' || printMode === 'network' || (printMode === 'webusb' && connected)
+
+  const buildRasterCommands = (c: fabric.Canvas) => {
+    const imageData = exportCanvasForPrint(c, labelSize.widthMm, mmToPx(currentLengthMm))
+    return generateRasterCommands(imageToMonochrome(imageData), {
+      labelWidthMm: labelSize.widthMm,
+      labelHeightMm: labelSize.heightMm,
+      printLengthMm: currentLengthMm,
+    })
+  }
 
   const handlePrint = async () => {
     if (!canvas) return
@@ -69,47 +73,24 @@ export function PrintDialog({
       return
     }
 
-    // Network print mode
-    if (printMode === 'network') {
-      setPrinting(true)
-      setPrintError(null)
-      try {
-        const printLengthPx = mmToPx(currentLengthMm)
-        const imageData = exportCanvasForPrint(canvas, labelSize.widthMm, printLengthPx)
-        const bitmap = imageToMonochrome(imageData)
-        const commands = generateRasterCommands(bitmap, {
-          labelWidthMm: labelSize.widthMm,
-          labelHeightMm: labelSize.heightMm,
-          printLengthMm: currentLengthMm,
-        })
+    if (printMode === 'webusb' && !connected) return
+
+    setPrinting(true)
+    setPrintError(null)
+    try {
+      const commands = buildRasterCommands(canvas)
+
+      // Network print mode
+      if (printMode === 'network') {
         for (let i = 0; i < copies; i++) {
           await networkPrint(commands)
         }
         onClose()
-      } catch (err) {
-        setPrintError(err instanceof Error ? err.message : t('printer.error'))
-      } finally {
-        setPrinting(false)
+        return
       }
-      return
-    }
 
-    // WebUSB print mode
-    if (!connected) return
-    setPrinting(true)
-    setPrintError(null)
-
-    try {
-      const printLengthPx = mmToPx(currentLengthMm)
-      const imageData = exportCanvasForPrint(canvas, labelSize.widthMm, printLengthPx)
-      const bitmap = imageToMonochrome(imageData)
-
+      // WebUSB print mode
       for (let i = 0; i < copies; i++) {
-        const commands = generateRasterCommands(bitmap, {
-          labelWidthMm: labelSize.widthMm,
-          labelHeightMm: labelSize.heightMm,
-          printLengthMm: currentLengthMm,
-        })
         await onPrint(commands)
       }
 
@@ -122,7 +103,9 @@ export function PrintDialog({
             setPrintError('Druckerfehler: ' + status.errorMessages.join(', '))
             return
           }
-        } catch {}
+        } catch {
+          // No status after printing — assume the job went through
+        }
       }
 
       onClose()

@@ -5,6 +5,9 @@
  *
  * These custom properties are stored on each FabricObject and
  * rendered as a rounded rectangle behind the object.
+ *
+ * It also registers the barcode metadata for JSON serialization, so codes
+ * stay editable after undo/redo, copy/paste and template save/load.
  */
 import * as fabric from 'fabric'
 
@@ -16,12 +19,29 @@ declare module 'fabric' {
     _bgPadBottom?: number
     _bgPadLeft?: number
     _bgRadius?: number
+
+    // Barcode / 2D code metadata (set on the generated image)
+    barcodeType?: string
+    barcodeData?: string
+    barcodeLabel?: string
+    barcodeScale?: number
+    barcodeEcLevel?: string
+    barcodeBarColor?: string
+    barcodeBgColor?: string
+    barcodeFieldValues?: Record<string, string>
+
+    /** Temporary helper object (e.g. curve point marker) — never saved or logged. */
+    _tempDot?: boolean
   }
 }
 
-export function patchFabricBackground() {
-  const original = fabric.FabricObject.prototype._renderBackground
+const CUSTOM_PROPS = [
+  '_bgPadTop', '_bgPadRight', '_bgPadBottom', '_bgPadLeft', '_bgRadius',
+  'barcodeType', 'barcodeData', 'barcodeLabel', 'barcodeScale', 'barcodeEcLevel',
+  'barcodeBarColor', 'barcodeBgColor', 'barcodeFieldValues',
+]
 
+export function patchFabricBackground() {
   fabric.FabricObject.prototype._renderBackground = function (ctx: CanvasRenderingContext2D) {
     const bg = this.backgroundColor
     if (!bg || bg === 'transparent') {
@@ -69,9 +89,8 @@ export function patchFabricBackground() {
   }
 
   // Register custom properties for JSON serialization
-  const customProps = ['_bgPadTop', '_bgPadRight', '_bgPadBottom', '_bgPadLeft', '_bgRadius']
   const origToObject = fabric.FabricObject.prototype.toObject
   fabric.FabricObject.prototype.toObject = function (propertiesToInclude?: string[]) {
-    return origToObject.call(this, [...(propertiesToInclude ?? []), ...customProps])
+    return origToObject.call(this, [...(propertiesToInclude ?? []), ...CUSTOM_PROPS])
   }
 }

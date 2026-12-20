@@ -24,7 +24,7 @@ export interface LogEntry {
   level: LogLevel
   category: LogCategory
   message: string
-  details?: any
+  details?: unknown
   stack?: string
 }
 
@@ -35,7 +35,7 @@ class Logger {
   private entries: LogEntry[] = []
   private listeners: Set<() => void> = new Set()
 
-  private add(level: LogLevel, category: LogCategory, message: string, details?: any) {
+  private add(level: LogLevel, category: LogCategory, message: string, details?: unknown) {
     const entry: LogEntry = {
       id: nextId++,
       timestamp: new Date().toISOString(),
@@ -75,10 +75,10 @@ class Logger {
     this.listeners.forEach(fn => fn())
   }
 
-  private sanitize(obj: any): any {
+  private sanitize(obj: unknown): unknown {
     try {
       // Avoid circular refs and huge objects
-      const str = JSON.stringify(obj, (key, value) => {
+      const str = JSON.stringify(obj, (_key, value) => {
         if (value instanceof HTMLElement) return `<${value.tagName}>`
         if (value instanceof Error) return { name: value.name, message: value.message }
         if (typeof value === 'function') return '[Function]'
@@ -91,10 +91,10 @@ class Logger {
     }
   }
 
-  debug(category: LogCategory, message: string, details?: any) { this.add('debug', category, message, details) }
-  info(category: LogCategory, message: string, details?: any) { this.add('info', category, message, details) }
-  warn(category: LogCategory, message: string, details?: any) { this.add('warn', category, message, details) }
-  error(category: LogCategory, message: string, details?: any) { this.add('error', category, message, details) }
+  debug(category: LogCategory, message: string, details?: unknown) { this.add('debug', category, message, details) }
+  info(category: LogCategory, message: string, details?: unknown) { this.add('info', category, message, details) }
+  warn(category: LogCategory, message: string, details?: unknown) { this.add('warn', category, message, details) }
+  error(category: LogCategory, message: string, details?: unknown) { this.add('error', category, message, details) }
 
   getEntries(filter?: { level?: LogLevel; levels?: Set<LogLevel>; category?: LogCategory; categories?: Set<LogCategory>; search?: string }): LogEntry[] {
     let result = this.entries

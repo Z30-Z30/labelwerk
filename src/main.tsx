@@ -2,13 +2,13 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import { patchFabricBackground } from './lib/canvas/backgroundPatch'
-import { loadBundledFonts, loadSystemFonts } from './lib/fonts'
+import { loadBundledFonts, preloadSystemFonts } from './lib/fonts'
 import { initLocale } from './lib/i18n'
 import App from './App.tsx'
 
 patchFabricBackground()
 loadBundledFonts()
-loadSystemFonts()
+preloadSystemFonts()
 initLocale()
 
 createRoot(document.getElementById('root')!).render(

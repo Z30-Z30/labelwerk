@@ -1,7 +1,8 @@
-import { useState, useEffect } from 'react'
-import * as fabric from 'fabric'
+import type * as fabric from 'fabric'
 import { Eye, EyeOff, ChevronUp, ChevronDown, GripVertical, Lock, Unlock } from 'lucide-react'
 import { useTranslation } from '../../hooks/useTranslation'
+import { useCanvasRefresh, OBJECT_LIST_EVENTS } from '../../hooks/useCanvasRefresh'
+import { getObjectLabel, objectKey } from '../../lib/canvas/objects'
 
 interface Props {
   canvas: fabric.Canvas | null
@@ -9,47 +10,15 @@ interface Props {
   onSelect: (obj: fabric.FabricObject) => void
 }
 
-function getObjectLabel(obj: fabric.FabricObject): string {
-  if (obj instanceof fabric.Textbox || obj instanceof fabric.IText) {
-    const text = (obj as fabric.Textbox).text ?? ''
-    return `T: ${text.slice(0, 20)}${text.length > 20 ? '...' : ''}`
-  }
-  if ((obj as any).barcodeLabel) return (obj as any).barcodeLabel
-  if ((obj as any).barcodeType === 'qrcode') return 'QR-Code'
-  if ((obj as any).barcodeType) return 'Barcode'
-  if (obj instanceof fabric.Rect) return 'Rechteck'
-  if (obj instanceof fabric.Line) return 'Linie'
-  if (obj instanceof fabric.FabricImage) return 'Bild'
-  return obj.type ?? 'Objekt'
-}
-
 export function LayerPanel({ canvas, selectedObject, onSelect }: Props) {
   const { t } = useTranslation()
-  const [, setTick] = useState(0)
-
-  useEffect(() => {
-    if (!canvas) return
-    const refresh = () => setTick(t => t + 1)
-    canvas.on('object:added', refresh)
-    canvas.on('object:removed', refresh)
-    canvas.on('object:modified', refresh)
-    canvas.on('selection:created', refresh)
-    canvas.on('selection:updated', refresh)
-    canvas.on('selection:cleared', refresh)
-    return () => {
-      canvas.off('object:added', refresh)
-      canvas.off('object:removed', refresh)
-      canvas.off('object:modified', refresh)
-      canvas.off('selection:created', refresh)
-      canvas.off('selection:updated', refresh)
-      canvas.off('selection:cleared', refresh)
-    }
-  }, [canvas])
+  const refresh = useCanvasRefresh(canvas, OBJECT_LIST_EVENTS)
 
   if (!canvas) return null
 
   // Get objects in reverse order (top layer first)
-  const objects = [...canvas.getObjects()].reverse()
+  // Temporary helper objects (curve markers) are not layers
+  const objects = canvas.getObjects().filter(o => !o._tempDot).reverse()
 
   if (objects.length === 0) {
     return (
@@ -75,7 +44,7 @@ export function LayerPanel({ canvas, selectedObject, onSelect }: Props) {
   const toggleVisibility = (obj: fabric.FabricObject) => {
     obj.set('visible', !obj.visible)
     canvas.renderAll()
-    setTick(t => t + 1)
+    refresh()
   }
 
   const toggleLock = (obj: fabric.FabricObject) => {
@@ -94,17 +63,18 @@ export function LayerPanel({ canvas, selectedObject, onSelect }: Props) {
   }
 
   return (
-    <div className="w-48 shrink-0 border-r border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 flex flex-col hidden lg:flex" data-panel="layers">
+    <div className="w-48 shrink-0 border-r border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 flex-col hidden lg:flex" data-panel="layers">
       <h3 className="font-semibold text-gray-700 text-sm px-3 py-2 border-b border-gray-100">
         {t('layers.title')}
       </h3>
       <div className="flex-1 overflow-y-auto">
-        {objects.map((obj, idx) => {
+        {objects.map(obj => {
           const isSelected = obj === selectedObject
           const isVisible = obj.visible !== false
+          const isLocked = obj.lockMovementX === true && obj.hasControls === false
           return (
             <div
-              key={idx}
+              key={objectKey(obj)}
               onClick={() => {
                 canvas.setActiveObject(obj)
                 canvas.renderAll()
@@ -134,10 +104,10 @@ export function LayerPanel({ canvas, selectedObject, onSelect }: Props) {
               </button>
               <button
                 onClick={e => { e.stopPropagation(); toggleLock(obj) }}
-                className={`p-0.5 rounded ${obj.lockMovementX === true && obj.hasControls === false ? 'text-red-500 hover:bg-red-100' : 'hover:bg-gray-200'}`}
-                title={obj.lockMovementX === true && obj.hasControls === false ? t('layers.unlock') : t('layers.lock')}
+                className={`p-0.5 rounded ${isLocked ? 'text-red-500 hover:bg-red-100' : 'hover:bg-gray-200'}`}
+                title={isLocked ? t('layers.unlock') : t('layers.lock')}
               >
-                {obj.lockMovementX === true && obj.hasControls === false ? <Lock size={12} /> : <Unlock size={12} />}
+                {isLocked ? <Lock size={12} /> : <Unlock size={12} />}
               </button>
               <button
                 onClick={e => { e.stopPropagation(); toggleVisibility(obj) }}

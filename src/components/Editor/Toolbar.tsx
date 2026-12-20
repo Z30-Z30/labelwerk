@@ -1,7 +1,5 @@
 import { useRef, useState } from 'react'
 import * as fabric from 'fabric'
-import bwipjs from 'bwip-js'
-import { DISPLAY_SCALE } from '../../lib/printer/labels'
 import {
   Type,
   Barcode,
@@ -33,10 +31,13 @@ export function Toolbar({ canvas, onUndo, onRedo, onOpenCodeDialog, onInsertCode
   const { t } = useTranslation()
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [drawingMode, setDrawingMode] = useState<'off' | 'free' | 'curve'>('off')
+  // Removes the click handler and point markers of an unfinished curve
+  const cancelCurveRef = useRef<(() => void) | null>(null)
 
   const stopDrawing = () => {
     if (!canvas) return
-    canvas.isDrawingMode = false
+    cancelCurveRef.current?.()
+    canvas.set('isDrawingMode', false)
     setDrawingMode('off')
   }
 
@@ -44,51 +45,69 @@ export function Toolbar({ canvas, onUndo, onRedo, onOpenCodeDialog, onInsertCode
     if (!canvas) return
     if (drawingMode === 'free') {
       stopDrawing()
-    } else {
-      canvas.isDrawingMode = true
-      const brush = canvas.freeDrawingBrush
-      if (brush) { brush.color = '#000000'; brush.width = 2 }
-      setDrawingMode('free')
+      return
     }
+    stopDrawing()
+    // Fabric has no default brush — without one, drawing mode draws nothing
+    const brush = new fabric.PencilBrush(canvas)
+    brush.color = '#000000'
+    brush.width = 2
+    canvas.set({ freeDrawingBrush: brush, isDrawingMode: true })
+    setDrawingMode('free')
   }
 
   const startCurveDraw = () => {
     if (!canvas) return
-    if (drawingMode === 'curve') { setDrawingMode('off'); return }
-    canvas.isDrawingMode = false
+    if (drawingMode === 'curve') {
+      stopDrawing()
+      return
+    }
+    stopDrawing()
     setDrawingMode('curve')
-    const points: { x: number; y: number }[] = []
 
-    const onClick = (opt: fabric.TPointerEventInfo) => {
-      const pointer = canvas.getScenePoint(opt.e)
+    const points: { x: number; y: number }[] = []
+    const dots: fabric.Circle[] = []
+
+    const cleanup = () => {
+      canvas.off('mouse:up', onClick)
+      dots.forEach(d => canvas.remove(d))
+      dots.length = 0
+      cancelCurveRef.current = null
+      canvas.requestRenderAll()
+    }
+
+    function onClick(opt: fabric.TPointerEventInfo) {
+      const pointer = canvas!.getScenePoint(opt.e)
       points.push({ x: pointer.x, y: pointer.y })
       if (points.length >= 3) {
-        const pathStr = buildSmoothPath(points)
-        const path = new fabric.Path(pathStr, { fill: 'transparent', stroke: '#000000', strokeWidth: 2 })
-        canvas.add(path)
-        canvas.setActiveObject(path)
-        points.length = 0
-        canvas.off('mouse:up', onClick)
-        canvas.getObjects().filter((o: any) => o._tempDot).forEach(d => canvas.remove(d))
-        canvas.renderAll()
+        cleanup()
+        const path = new fabric.Path(buildSmoothPath(points), { fill: 'transparent', stroke: '#000000', strokeWidth: 2 })
+        canvas!.add(path)
+        canvas!.setActiveObject(path)
+        canvas!.renderAll()
         setDrawingMode('off')
         return
       }
+      // Point marker: not selectable, never saved, ignored by history and layers
       const dot = new fabric.Circle({
         left: pointer.x - 3, top: pointer.y - 3, radius: 3,
-        fill: '#2563eb', selectable: false, evented: false, _tempDot: true,
-      } as any)
-      canvas.add(dot)
-      canvas.renderAll()
+        fill: '#2563eb', selectable: false, evented: false, excludeFromExport: true,
+      })
+      dot._tempDot = true
+      dots.push(dot)
+      canvas!.add(dot)
+      canvas!.renderAll()
     }
+
     canvas.on('mouse:up', onClick)
+    cancelCurveRef.current = cleanup
   }
 
   const addAndCenter = (obj: fabric.FabricObject) => {
     if (!canvas) return
     stopDrawing()
-    canvas.add(obj)
     canvas.centerObject(obj)
+    canvas.add(obj)
     obj.setCoords()
     canvas.setActiveObject(obj)
     canvas.renderAll()
@@ -98,12 +117,6 @@ export function Toolbar({ canvas, onUndo, onRedo, onOpenCodeDialog, onInsertCode
   const addText = () => {
     if (!canvas) return
     addAndCenter(new fabric.Textbox('Text', { left: 0, top: 0, width: 150, fontSize: 20, fontFamily: 'Arial', fill: '#000000' }))
-  }
-
-  const openCodeDialog = () => onOpenCodeDialog()
-
-  const handleInsertCode = (config: CodeConfig) => {
-    onInsertCode(config)
   }
 
   const addImage = () => fileInputRef.current?.click()
@@ -171,7 +184,7 @@ export function Toolbar({ canvas, onUndo, onRedo, onOpenCodeDialog, onInsertCode
 
         {/* Codes (grouped) */}
         <ToolGroup options={[
-          { id: 'code-dialog', label: t('tool.code'), icon: <Barcode size={18} />, action: openCodeDialog },
+          { id: 'code-dialog', label: t('tool.code'), icon: <Barcode size={18} />, action: onOpenCodeDialog },
           { id: 'qr-quick', label: t('tool.qrQuick'), icon: <QrCode size={18} />, action: () => onInsertCode({ type: 'qrcode', label: 'QR-Code', data: 'https://example.com', scale: 3, ecLevel: 'M' }) },
           { id: 'barcode-quick', label: t('tool.barcodeQuick'), icon: <Barcode size={18} />, action: () => onInsertCode({ type: 'code128', label: 'Code 128', data: '1234567890', scale: 2 }) },
         ]} />

@@ -304,7 +304,7 @@ export function LogViewer() {
 
               {expandedId === entry.id && (
                 <div className="px-2 pb-2 ml-[7.5rem] space-y-1">
-                  {entry.details && (
+                  {entry.details != null && (
                     <pre className="text-green-400 text-xs whitespace-pre-wrap bg-gray-900 rounded p-2 max-h-48 overflow-auto">
                       {typeof entry.details === 'string' ? entry.details : JSON.stringify(entry.details, null, 2)}
                     </pre>

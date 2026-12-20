@@ -45,33 +45,19 @@ const BUNDLED: FontInfo[] = [
   { family: 'Dancing Script', source: 'bundled', category: 'handwriting' },
 ]
 
-// Load bundled font CSS
+// Load bundled font CSS (one lazily loaded chunk, see ./bundledFonts)
 export function loadBundledFonts() {
-  import('@fontsource/inter/400.css')
-  import('@fontsource/inter/700.css')
-  import('@fontsource/roboto/400.css')
-  import('@fontsource/roboto/700.css')
-  import('@fontsource/open-sans/400.css')
-  import('@fontsource/open-sans/700.css')
-  import('@fontsource/lato/400.css')
-  import('@fontsource/lato/700.css')
-  import('@fontsource/roboto-mono/400.css')
-  import('@fontsource/roboto-mono/700.css')
-  import('@fontsource/source-code-pro/400.css')
-  import('@fontsource/playfair-display/400.css')
-  import('@fontsource/playfair-display/700.css')
-  import('@fontsource/merriweather/400.css')
-  import('@fontsource/merriweather/700.css')
-  import('@fontsource/oswald/400.css')
-  import('@fontsource/oswald/700.css')
-  import('@fontsource/dancing-script/400.css')
-  import('@fontsource/dancing-script/700.css')
-  logger.info('app', `${BUNDLED.length} gebündelte Schriften geladen`)
+  import('./bundledFonts')
+    .then(() => logger.info('app', `${BUNDLED.length} gebündelte Schriften geladen`))
+    .catch(err => logger.warn('app', 'Gebündelte Schriften konnten nicht geladen werden', err))
 }
 
 // ── System fonts (queryLocalFonts API) ──
 let systemFontsCache: FontInfo[] | null = null
 let systemFontsPromise: Promise<FontInfo[]> | null = null
+
+// queryLocalFonts is not yet in TypeScript's DOM lib
+type LocalFontsWindow = Window & { queryLocalFonts?: () => Promise<{ family: string }[]> }
 
 export function isLocalFontsSupported(): boolean {
   return 'queryLocalFonts' in window
@@ -79,11 +65,11 @@ export function isLocalFontsSupported(): boolean {
 
 async function querySystemFonts(): Promise<FontInfo[]> {
   if (systemFontsCache) return systemFontsCache
-  if (!isLocalFontsSupported()) return []
+  const queryLocalFonts = (window as LocalFontsWindow).queryLocalFonts
+  if (!queryLocalFonts) return []
 
   try {
-    // @ts-ignore — queryLocalFonts is not yet in TypeScript's lib
-    const fonts: any[] = await window.queryLocalFonts()
+    const fonts = await queryLocalFonts.call(window)
 
     // Deduplicate by family name
     const seen = new Set<string>()
@@ -92,7 +78,7 @@ async function querySystemFonts(): Promise<FontInfo[]> {
 
     const result: FontInfo[] = []
     for (const f of fonts) {
-      const family = f.family as string
+      const family = f.family
       if (seen.has(family) || bundledNames.has(family) || webSafeNames.has(family)) continue
       seen.add(family)
       result.push({ family, source: 'system', category: 'sans-serif' }) // category unknown for system fonts
@@ -103,6 +89,9 @@ async function querySystemFonts(): Promise<FontInfo[]> {
     logger.info('app', `${result.length} System-Schriften erkannt`)
     return result
   } catch (err) {
+    // Typically a missing permission / user gesture. Don't cache the failure,
+    // so the next attempt (from a click) can still succeed.
+    systemFontsPromise = null
     logger.warn('app', 'System-Schriften konnten nicht geladen werden', err)
     return []
   }
@@ -113,6 +102,21 @@ export async function loadSystemFonts(): Promise<FontInfo[]> {
     systemFontsPromise = querySystemFonts()
   }
   return systemFontsPromise
+}
+
+/**
+ * Preload system fonts at startup, but only if the permission was already
+ * granted. Calling queryLocalFonts() without a user gesture would otherwise
+ * be rejected (and used to block the fonts for the whole session).
+ */
+export async function preloadSystemFonts(): Promise<void> {
+  if (!isLocalFontsSupported() || !navigator.permissions) return
+  try {
+    const status = await navigator.permissions.query({ name: 'local-fonts' as PermissionName })
+    if (status.state === 'granted') await loadSystemFonts()
+  } catch {
+    // Permission name unknown to this browser — fonts load on first use instead.
+  }
 }
 
 // ── Combined font list ──

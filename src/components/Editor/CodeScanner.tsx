@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback } from 'react'
+import { useState, useRef, useEffect, useCallback, useId } from 'react'
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode'
 import { Camera, X, SwitchCamera, Loader2 } from 'lucide-react'
 import { useTranslation } from '../../hooks/useTranslation'
@@ -9,7 +9,6 @@ interface ScanResult {
 }
 
 interface Props {
-  open: boolean
   onClose: () => void
   onScanned: (result: ScanResult) => void
 }
@@ -35,7 +34,33 @@ const FORMAT_TO_BCID: Record<string, string> = {
   'RSS_EXPANDED': 'databarexpanded',
 }
 
-export function CodeScanner({ open, onClose, onScanned }: Props) {
+const SUPPORTED_FORMATS = [
+  Html5QrcodeSupportedFormats.QR_CODE,
+  Html5QrcodeSupportedFormats.DATA_MATRIX,
+  Html5QrcodeSupportedFormats.AZTEC,
+  Html5QrcodeSupportedFormats.PDF_417,
+  Html5QrcodeSupportedFormats.CODE_128,
+  Html5QrcodeSupportedFormats.CODE_39,
+  Html5QrcodeSupportedFormats.CODE_93,
+  Html5QrcodeSupportedFormats.CODABAR,
+  Html5QrcodeSupportedFormats.ITF,
+  Html5QrcodeSupportedFormats.EAN_13,
+  Html5QrcodeSupportedFormats.EAN_8,
+  Html5QrcodeSupportedFormats.UPC_A,
+  Html5QrcodeSupportedFormats.UPC_E,
+]
+
+async function shutDown(scanner: Html5Qrcode) {
+  try {
+    if (scanner.isScanning) await scanner.stop()
+    scanner.clear()
+  } catch {
+    // Ignore cleanup errors
+  }
+}
+
+/** Camera scanner dialog. Mounted only while open (it is loaded on demand). */
+export function CodeScanner({ onClose, onScanned }: Props) {
   const { t } = useTranslation()
   const [status, setStatus] = useState<'idle' | 'starting' | 'scanning' | 'error'>('idle')
   const [error, setError] = useState('')
@@ -43,29 +68,28 @@ export function CodeScanner({ open, onClose, onScanned }: Props) {
   const [cameraIdx, setCameraIdx] = useState(0)
   const [lastResult, setLastResult] = useState<ScanResult | null>(null)
   const scannerRef = useRef<Html5Qrcode | null>(null)
-  const containerRef = useRef<HTMLDivElement>(null)
-  const scannerIdRef = useRef(`scanner-${Date.now()}`)
+  // Incremented on every start/stop, so a start that is still awaiting the
+  // camera notices it has been superseded and releases the camera again.
+  const runRef = useRef(0)
+  const scannerId = `scanner-${useId()}`
 
   const stopScanner = useCallback(async () => {
-    try {
-      if (scannerRef.current?.isScanning) {
-        await scannerRef.current.stop()
-      }
-      scannerRef.current?.clear()
-    } catch {
-      // Ignore cleanup errors
-    }
+    runRef.current++
+    const scanner = scannerRef.current
     scannerRef.current = null
+    if (scanner) await shutDown(scanner)
   }, [])
 
   const startScanner = useCallback(async (camId?: string) => {
     await stopScanner()
+    const run = runRef.current
     setStatus('starting')
     setError('')
     setLastResult(null)
 
     try {
       const devices = await Html5Qrcode.getCameras()
+      if (run !== runRef.current) return
       if (devices.length === 0) {
         setError(t('scanner.noCamera'))
         setStatus('error')
@@ -73,32 +97,16 @@ export function CodeScanner({ open, onClose, onScanned }: Props) {
       }
       setCameras(devices)
 
-      const scanner = new Html5Qrcode(scannerIdRef.current, {
-        formatsToSupport: [
-          Html5QrcodeSupportedFormats.QR_CODE,
-          Html5QrcodeSupportedFormats.DATA_MATRIX,
-          Html5QrcodeSupportedFormats.AZTEC,
-          Html5QrcodeSupportedFormats.PDF_417,
-          Html5QrcodeSupportedFormats.CODE_128,
-          Html5QrcodeSupportedFormats.CODE_39,
-          Html5QrcodeSupportedFormats.CODE_93,
-          Html5QrcodeSupportedFormats.CODABAR,
-          Html5QrcodeSupportedFormats.ITF,
-          Html5QrcodeSupportedFormats.EAN_13,
-          Html5QrcodeSupportedFormats.EAN_8,
-          Html5QrcodeSupportedFormats.UPC_A,
-          Html5QrcodeSupportedFormats.UPC_E,
-        ],
+      const scanner = new Html5Qrcode(scannerId, {
+        formatsToSupport: SUPPORTED_FORMATS,
         // Use BarcodeDetector API if available (Chrome) — supports all orientations natively
         useBarCodeDetectorIfSupported: true,
         verbose: false,
       })
       scannerRef.current = scanner
 
-      const selectedCam = camId ?? devices[cameraIdx]?.id ?? devices[0].id
-
       await scanner.start(
-        selectedCam,
+        camId ?? devices[0].id,
         {
           fps: 15,
           qrbox: (viewfinderWidth, viewfinderHeight) => {
@@ -114,20 +122,29 @@ export function CodeScanner({ open, onClose, onScanned }: Props) {
         },
         () => {},
       )
+      if (run !== runRef.current) {
+        // Closed or restarted while the camera was starting
+        await shutDown(scanner)
+        return
+      }
       setStatus('scanning')
     } catch (err) {
+      if (run !== runRef.current) return
       setError(err instanceof Error ? err.message : t('scanner.cameraFailed'))
       setStatus('error')
     }
-  }, [cameraIdx, stopScanner])
+  }, [scannerId, stopScanner, t])
 
-  // Start on open
+  // Start when the dialog opens, release the camera when it closes
   useEffect(() => {
-    if (open) {
-      startScanner()
+    // Deferred by a tick: a mount that is immediately undone (React StrictMode)
+    // then never touches the camera at all.
+    const timer = setTimeout(() => startScanner(), 0)
+    return () => {
+      clearTimeout(timer)
+      stopScanner()
     }
-    return () => { stopScanner() }
-  }, [open])
+  }, [startScanner, stopScanner])
 
   const handleSwitchCamera = async () => {
     const nextIdx = (cameraIdx + 1) % cameras.length
@@ -138,17 +155,9 @@ export function CodeScanner({ open, onClose, onScanned }: Props) {
   const handleAccept = () => {
     if (lastResult) {
       onScanned(lastResult)
-      stopScanner()
       onClose()
     }
   }
-
-  const handleClose = () => {
-    stopScanner()
-    onClose()
-  }
-
-  if (!open) return null
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4">
@@ -159,14 +168,14 @@ export function CodeScanner({ open, onClose, onScanned }: Props) {
             <Camera size={18} />
             <h3 className="font-semibold text-gray-900">{t('scanner.title')}</h3>
           </div>
-          <button onClick={handleClose} className="p-1 rounded-lg hover:bg-gray-100">
+          <button onClick={onClose} className="p-1 rounded-lg hover:bg-gray-100">
             <X size={20} />
           </button>
         </div>
 
         {/* Camera viewport */}
         <div className="relative bg-black">
-          <div id={scannerIdRef.current} ref={containerRef} className="w-full" />
+          <div id={scannerId} className="w-full" />
 
           {status === 'starting' && (
             <div className="absolute inset-0 flex items-center justify-center bg-black/50">
@@ -181,7 +190,7 @@ export function CodeScanner({ open, onClose, onScanned }: Props) {
             <div className="p-8 flex flex-col items-center gap-3">
               <p className="text-sm text-red-500 text-center">{error}</p>
               <button
-                onClick={() => startScanner()}
+                onClick={() => startScanner(cameras[cameraIdx]?.id)}
                 className="px-3 py-1.5 text-sm font-medium rounded-lg bg-blue-600 text-white hover:bg-blue-700"
               >
                 {t('scanner.retry')}
@@ -220,7 +229,7 @@ export function CodeScanner({ open, onClose, onScanned }: Props) {
           {/* Action buttons */}
           <div className="flex justify-end gap-2">
             <button
-              onClick={handleClose}
+              onClick={onClose}
               className="px-4 py-2 text-sm font-medium rounded-lg border border-gray-300 hover:bg-gray-50"
             >
               {t('scanner.cancel')}

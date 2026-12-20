@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import * as fabric from 'fabric'
 import type { LabelSize } from '../../types'
-import { DISPLAY_SCALE, pxToMm } from '../../lib/printer/labels'
+import { DISPLAY_SCALE, mmToPx, pxToMm } from '../../lib/printer/labels'
 import { ZoomIn, ZoomOut, Maximize } from 'lucide-react'
 import { CanvasControls, GridOverlay, GuidesOverlay, type Guide, type GridSettings } from './CanvasOverlays'
 import { logger } from '../../lib/logger'
 import { useTranslation } from '../../hooks/useTranslation'
+import { getObjectLabel } from '../../lib/canvas/objects'
 
 interface Props {
   labelSize: LabelSize
-  canvas: fabric.Canvas | null
   onCanvasReady: (canvas: fabric.Canvas) => void
   onSelectionChange: (obj: fabric.FabricObject | null) => void
   onLengthChange?: (lengthMm: number) => void
@@ -19,7 +19,7 @@ const PADDING_PX = 30
 const MIN_LENGTH_MM = 20
 const RULER_SIZE = 24
 
-export function LabelCanvas({ labelSize, canvas, onCanvasReady, onSelectionChange, onLengthChange }: Props) {
+export function LabelCanvas({ labelSize, onCanvasReady, onSelectionChange, onLengthChange }: Props) {
   const { t } = useTranslation()
   const canvasElRef = useRef<HTMLCanvasElement>(null)
   const fabricRef = useRef<fabric.Canvas | null>(null)
@@ -29,6 +29,7 @@ export function LabelCanvas({ labelSize, canvas, onCanvasReady, onSelectionChang
   const [displayHeight, setDisplayHeight] = useState(0)
   const [zoom, setZoom] = useState(1)
   const containerRef = useRef<HTMLDivElement>(null)
+  const canvasFrameRef = useRef<HTMLDivElement>(null)
   const [grid, setGrid] = useState<GridSettings>({ visible: false, snap: false, size: 20 })
   const [guides, setGuides] = useState<Guide[]>([])
   const gridRef = useRef(grid)
@@ -75,9 +76,7 @@ export function LabelCanvas({ labelSize, canvas, onCanvasReady, onSelectionChang
         lengthMm = Math.max(MIN_LENGTH_MM, Math.ceil(pxToMm(printPx)))
       }
 
-      const pxPerMm = 300 / 25.4
-      const newHeightPx = Math.round(lengthMm * pxPerMm)
-      const dw = Math.round(newHeightPx * DISPLAY_SCALE)
+      const dw = Math.round(mmToPx(lengthMm) * DISPLAY_SCALE)
       const dh = Math.round(ls.widthPx * DISPLAY_SCALE)
       setDisplayWidth(dw)
       setDisplayHeight(dh)
@@ -119,34 +118,25 @@ export function LabelCanvas({ labelSize, canvas, onCanvasReady, onSelectionChang
     c.on('selection:updated', (e) => onSelectionChange(e.selected?.[0] ?? null))
     c.on('selection:cleared', () => onSelectionChange(null))
 
-    // Auto-fit + logging
-    const getObjLabel = (obj: fabric.FabricObject) => {
-      if (obj instanceof fabric.Textbox || obj instanceof fabric.IText) return `Text "${(obj as any).text?.slice(0, 20) ?? ''}"`
-      if ((obj as any).barcodeType) return (obj as any).barcodeLabel ?? (obj as any).barcodeType
-      if (obj instanceof fabric.Rect) return 'Rechteck'
-      if (obj instanceof fabric.Circle) return 'Kreis'
-      if (obj instanceof fabric.Line) return 'Linie'
-      if (obj instanceof fabric.Path) return 'Pfad'
-      if (obj instanceof fabric.FabricImage) return 'Bild'
-      return obj.type ?? 'Objekt'
-    }
-
+    // Auto-fit + logging (temporary helper objects affect neither)
     const autoFit = () => updateDimensions(c)
     c.on('object:added', (e) => {
+      if (e.target?._tempDot) return
       autoFit()
-      if (e.target && !(e.target as any)._tempDot) {
-        logger.debug('canvas', `Element hinzugefügt: ${getObjLabel(e.target)}`, { left: Math.round(e.target.left ?? 0), top: Math.round(e.target.top ?? 0) })
+      if (e.target) {
+        logger.debug('canvas', `Element hinzugefügt: ${getObjectLabel(e.target)}`, { left: Math.round(e.target.left ?? 0), top: Math.round(e.target.top ?? 0) })
       }
     })
     c.on('object:removed', (e) => {
+      if (e.target?._tempDot) return
       autoFit()
-      if (e.target) logger.debug('canvas', `Element entfernt: ${getObjLabel(e.target)}`)
+      if (e.target) logger.debug('canvas', `Element entfernt: ${getObjectLabel(e.target)}`)
     })
     c.on('object:modified', (e) => {
       autoFit()
       if (e.target) {
         const t = e.target
-        logger.debug('canvas', `Element geändert: ${getObjLabel(t)}`, {
+        logger.debug('canvas', `Element geändert: ${getObjectLabel(t)}`, {
           left: Math.round(t.left ?? 0), top: Math.round(t.top ?? 0),
           scaleX: Math.round((t.scaleX ?? 1) * 100) / 100,
           scaleY: Math.round((t.scaleY ?? 1) * 100) / 100,
@@ -346,16 +336,12 @@ export function LabelCanvas({ labelSize, canvas, onCanvasReady, onSelectionChang
   }, [displayWidth, calcFitZoom])
 
   // Drag from ruler to create guide
-  const handleRulerDrag = useCallback((axis: 'x' | 'y', startEvent: React.MouseEvent) => {
-    const canvasEl = document.querySelector('.shadow-lg') as HTMLElement
+  const handleRulerDrag = useCallback((axis: 'x' | 'y') => {
+    const canvasEl = canvasFrameRef.current
     if (!canvasEl) return
     const rect = canvasEl.getBoundingClientRect()
 
-    const onMove = (e: MouseEvent) => {
-      // Visual feedback could go here
-    }
     const onUp = (e: MouseEvent) => {
-      document.removeEventListener('mousemove', onMove)
       document.removeEventListener('mouseup', onUp)
       document.body.style.cursor = ''
 
@@ -373,7 +359,6 @@ export function LabelCanvas({ labelSize, canvas, onCanvasReady, onSelectionChang
       }
     }
 
-    document.addEventListener('mousemove', onMove)
     document.addEventListener('mouseup', onUp)
     document.body.style.cursor = axis === 'x' ? 'col-resize' : 'row-resize'
   }, [zoom, displayWidth, displayHeight])
@@ -399,11 +384,8 @@ export function LabelCanvas({ labelSize, canvas, onCanvasReady, onSelectionChang
     return () => el.removeEventListener('wheel', handler)
   }, [])
 
-  const scaledW = Math.round(displayWidth * zoom)
-  const scaledH = Math.round(displayHeight * zoom)
-
   return (
-    <div className="flex-1 flex flex-col min-h-0">
+    <div className="flex-1 flex flex-col min-h-0 min-w-0">
       {/* Grid/Guides controls */}
       <CanvasControls
         grid={grid}
@@ -426,14 +408,14 @@ export function LabelCanvas({ labelSize, canvas, onCanvasReady, onSelectionChang
         </div>
 
         {/* Scrollable + zoomable content */}
-        <div className="min-h-full flex items-center justify-center p-2 sm:p-6">
+        <div className="min-h-full min-w-fit flex items-center justify-center p-2 sm:p-6">
           <div className="flex flex-col items-center gap-2" style={{ transform: `scale(${zoom})`, transformOrigin: 'center center' }}>
             <div className="relative" style={{ paddingLeft: RULER_SIZE, paddingTop: RULER_SIZE }}>
               {/* Rulers — draggable to create guides */}
-              <div onMouseDown={e => handleRulerDrag('x', e)}>
+              <div onMouseDown={() => handleRulerDrag('x')}>
                 <TopRuler widthPx={displayWidth} lengthMm={currentLengthMm} />
               </div>
-              <div onMouseDown={e => handleRulerDrag('y', e)}>
+              <div onMouseDown={() => handleRulerDrag('y')}>
                 <LeftRuler heightPx={displayHeight} widthMm={widthMm} />
               </div>
               <div
@@ -441,7 +423,7 @@ export function LabelCanvas({ labelSize, canvas, onCanvasReady, onSelectionChang
                 style={{ width: RULER_SIZE, height: RULER_SIZE }}
               />
               <div className="relative" style={{ width: displayWidth, height: displayHeight }}>
-                <div className="shadow-lg border border-gray-300 bg-white overflow-hidden absolute inset-0">
+                <div ref={canvasFrameRef} className="shadow-lg border border-gray-300 bg-white overflow-hidden absolute inset-0">
                   <canvas ref={canvasElRef} />
                 </div>
                 {/* Grid + Guides overlays — on top but pointer-events-none */}

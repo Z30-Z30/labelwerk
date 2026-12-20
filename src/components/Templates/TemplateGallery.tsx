@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import type { Template } from '../../types'
 import { loadTemplates, deleteTemplate } from '../../lib/templates/store'
 import { DEFAULT_TEMPLATES } from '../../lib/templates/defaults'
@@ -6,28 +6,20 @@ import { TemplateCard } from './TemplateCard'
 import { X } from 'lucide-react'
 import { useTranslation } from '../../hooks/useTranslation'
 
+// Mounted only while open, so the list is read fresh each time.
 interface Props {
-  open: boolean
   onClose: () => void
   onLoadTemplate: (template: Template) => void
 }
 
-export function TemplateGallery({ open, onClose, onLoadTemplate }: Props) {
+export function TemplateGallery({ onClose, onLoadTemplate }: Props) {
   const { t } = useTranslation()
-  const [userTemplates, setUserTemplates] = useState<Template[]>([])
-
-  useEffect(() => {
-    if (open) {
-      setUserTemplates(loadTemplates())
-    }
-  }, [open])
+  const [userTemplates, setUserTemplates] = useState<Template[]>(loadTemplates)
 
   const handleDelete = (id: string) => {
     deleteTemplate(id)
     setUserTemplates(loadTemplates())
   }
-
-  if (!open) return null
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">

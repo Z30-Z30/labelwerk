@@ -1,14 +1,15 @@
-import { useState, useCallback, useEffect, useRef } from 'react'
+import { useState, useCallback, useEffect, useRef, lazy, Suspense } from 'react'
 import * as fabric from 'fabric'
 import { Printer, LayoutTemplate, Save, Moon, Sun, Settings, Layers, SlidersHorizontal, Wrench, Tag, X as XIcon } from 'lucide-react'
-import { SettingsDialog, loadSettings, saveSettings, type AppSettings } from './components/SettingsDialog'
+import { loadSettings, type AppSettings } from './lib/settings'
 import { useDarkMode } from './hooks/useDarkMode'
 import type { LabelSize, Template } from './types'
-import { DEFAULT_LABEL_SIZE, LABEL_SIZES, DEFAULT_PRINTER, type PrinterModel } from './lib/printer/labels'
+import { DEFAULT_LABEL_SIZE, LABEL_SIZES, DEFAULT_PRINTER, DISPLAY_SCALE, type PrinterModel } from './lib/printer/labels'
 import { saveTemplate, generateId } from './lib/templates/store'
 import { usePrinter } from './hooks/usePrinter'
 import { useHistory } from './hooks/useHistory'
 import { logger } from './lib/logger'
+import { createCodeImage } from './lib/canvas/objects'
 import { useTranslation } from './hooks/useTranslation'
 import { LabelCanvas } from './components/Editor/LabelCanvas'
 import { Toolbar } from './components/Editor/Toolbar'
@@ -16,18 +17,24 @@ import { PropertiesPanel } from './components/Editor/PropertiesPanel'
 import { LayerPanel } from './components/Editor/LayerPanel'
 import { MobileLayerList } from './components/Editor/MobileLayerList'
 import { LabelSizeSelector } from './components/Editor/LabelSizeSelector'
-import { TemplateGallery } from './components/Templates/TemplateGallery'
 import { PrinterStatus } from './components/Printer/PrinterStatus'
-import { PrintDialog } from './components/Printer/PrintDialog'
-import { CodeDialog, type CodeEditInfo, type CodeConfig } from './components/Editor/CodeDialog'
-import bwipjs from 'bwip-js'
-import { DISPLAY_SCALE } from './lib/printer/labels'
+import type { CodeEditInfo, CodeConfig } from './components/Editor/CodeDialog'
 
-type CodeObject = fabric.FabricObject & {
-  barcodeType?: string
-  barcodeData?: string
-  barcodeLabel?: string
-  barcodeFieldValues?: Record<string, string>
+// Dialogs are loaded on demand — they (and the barcode / scanner libraries
+// behind them) are not needed to show the editor.
+const CodeDialog = lazy(() => import('./components/Editor/CodeDialog').then(m => ({ default: m.CodeDialog })))
+const PrintDialog = lazy(() => import('./components/Printer/PrintDialog').then(m => ({ default: m.PrintDialog })))
+const SettingsDialog = lazy(() => import('./components/SettingsDialog').then(m => ({ default: m.SettingsDialog })))
+const TemplateGallery = lazy(() => import('./components/Templates/TemplateGallery').then(m => ({ default: m.TemplateGallery })))
+
+type PrintMode = 'webusb' | 'system' | 'network'
+type MobilePanel = 'none' | 'tools' | 'layers' | 'properties' | 'label'
+
+const PASTE_OFFSET = 15
+
+function isTypingTarget(target: EventTarget | null): boolean {
+  const tag = (target as HTMLElement | null)?.tagName
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
 }
 
 export default function App() {
@@ -38,7 +45,7 @@ export default function App() {
   const darkMode = useDarkMode()
   const { dark, toggle: toggleDark } = darkMode
   const [canvasBgColor, setCanvasBgColor] = useState('#ffffff')
-  const [printMode, setPrintMode] = useState<'webusb' | 'system' | 'network'>(() => {
+  const [printMode, setPrintMode] = useState<PrintMode>(() => {
     const stored = localStorage.getItem('ptouch-print-mode')
     if (stored === 'system') return 'system'
     if (stored === 'network') return 'network'
@@ -47,20 +54,20 @@ export default function App() {
     return 'webusb'
   })
   const [showSettings, setShowSettings] = useState(false)
-  const [appSettings, setAppSettings] = useState<AppSettings>(loadSettings())
+  const [appSettings, setAppSettings] = useState<AppSettings>(loadSettings)
   const [selectedObject, setSelectedObject] = useState<fabric.FabricObject | null>(null)
   const [showTemplates, setShowTemplates] = useState(false)
   const [showPrint, setShowPrint] = useState(false)
   const [currentLengthMm, setCurrentLengthMm] = useState(DEFAULT_LABEL_SIZE.heightMm ?? 20)
   const [codeEditInfo, setCodeEditInfo] = useState<CodeEditInfo | null>(null)
   const [showCodeDialog, setShowCodeDialog] = useState(false)
+  // Once opened, the code dialog stays mounted so it remembers the last code
+  const [codeDialogUsed, setCodeDialogUsed] = useState(false)
   const editingObjectRef = useRef<fabric.FabricObject | null>(null)
+  const [mobilePanel, setMobilePanel] = useState<MobilePanel>('none')
 
-  const handlePrinterDetected = useCallback((model: PrinterModel) => {
-    setPrinterModel(model)
-  }, [])
-  const printer = usePrinter(handlePrinterDetected)
-  const history = useHistory(canvas)
+  const printer = usePrinter(setPrinterModel)
+  const { undo, redo } = useHistory(canvas)
 
   // Clipboard ref for copy/paste
   const clipboardRef = useRef<fabric.FabricObject | null>(null)
@@ -69,27 +76,37 @@ export default function App() {
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       // Don't intercept when typing in inputs
-      const tag = (e.target as HTMLElement)?.tagName
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+      if (isTypingTarget(e.target)) return
 
       const mod = e.metaKey || e.ctrlKey
+      const key = e.key.toLowerCase()
 
       // Ctrl+Z — Undo
-      if (mod && e.key === 'z' && !e.shiftKey) {
+      if (mod && key === 'z' && !e.shiftKey) {
         e.preventDefault()
         logger.debug('input', 'Rückgängig (Ctrl+Z)')
-        history.undo()
+        undo()
         return
       }
       // Ctrl+Y / Ctrl+Shift+Z — Redo
-      if (mod && (e.key === 'y' || (e.key === 'z' && e.shiftKey))) {
+      if (mod && (key === 'y' || (key === 'z' && e.shiftKey))) {
         e.preventDefault()
         logger.debug('input', 'Wiederherstellen (Ctrl+Y)')
-        history.redo()
+        redo()
         return
       }
 
       if (!canvas) return
+
+      const addCopy = (cloned: fabric.FabricObject) => {
+        cloned.set({
+          left: (cloned.left ?? 0) + PASTE_OFFSET,
+          top: (cloned.top ?? 0) + PASTE_OFFSET,
+        })
+        canvas.add(cloned)
+        canvas.setActiveObject(cloned)
+        canvas.renderAll()
+      }
 
       // Delete / Backspace — Delete selected
       if (e.key === 'Delete' || e.key === 'Backspace') {
@@ -104,45 +121,41 @@ export default function App() {
       }
 
       // Ctrl+C — Copy
-      if (mod && e.key === 'c') {
+      if (mod && key === 'c') {
         const active = canvas.getActiveObject()
         if (!active) return
         e.preventDefault()
         logger.debug('input', 'Kopiert (Ctrl+C)')
-        active.clone().then((cloned: fabric.FabricObject) => {
+        active.clone().then(cloned => {
           clipboardRef.current = cloned
         })
         return
       }
 
       // Ctrl+V — Paste
-      if (mod && e.key === 'v') {
-        if (!clipboardRef.current) return
+      if (mod && key === 'v') {
+        const source = clipboardRef.current
+        if (!source) return
         e.preventDefault()
         logger.debug('input', 'Eingefügt (Ctrl+V)')
-        clipboardRef.current.clone().then((cloned: fabric.FabricObject) => {
-          cloned.set({
-            left: (cloned.left ?? 0) + 15,
-            top: (cloned.top ?? 0) + 15,
-          })
-          canvas.add(cloned)
-          canvas.setActiveObject(cloned)
-          canvas.renderAll()
-          clipboardRef.current!.set({
-            left: (clipboardRef.current!.left ?? 0) + 15,
-            top: (clipboardRef.current!.top ?? 0) + 15,
+        source.clone().then(cloned => {
+          addCopy(cloned)
+          // Offset the clipboard too, so repeated pastes cascade
+          source.set({
+            left: (source.left ?? 0) + PASTE_OFFSET,
+            top: (source.top ?? 0) + PASTE_OFFSET,
           })
         })
         return
       }
 
       // Ctrl+X — Cut
-      if (mod && e.key === 'x') {
+      if (mod && key === 'x') {
         const active = canvas.getActiveObject()
         if (!active) return
         e.preventDefault()
         logger.debug('input', 'Ausgeschnitten (Ctrl+X)')
-        active.clone().then((cloned: fabric.FabricObject) => {
+        active.clone().then(cloned => {
           clipboardRef.current = cloned
           canvas.remove(active)
           canvas.discardActiveObject()
@@ -152,29 +165,21 @@ export default function App() {
       }
 
       // Ctrl+D — Duplicate
-      if (mod && e.key === 'd') {
+      if (mod && key === 'd') {
         const active = canvas.getActiveObject()
         if (!active) return
         e.preventDefault()
         logger.debug('input', 'Dupliziert (Ctrl+D)')
-        active.clone().then((cloned: fabric.FabricObject) => {
-          cloned.set({
-            left: (cloned.left ?? 0) + 15,
-            top: (cloned.top ?? 0) + 15,
-          })
-          canvas.add(cloned)
-          canvas.setActiveObject(cloned)
-          canvas.renderAll()
-        })
+        active.clone().then(addCopy)
         return
       }
 
       // Ctrl+A — Select all
-      if (mod && e.key === 'a') {
+      if (mod && key === 'a') {
         e.preventDefault()
-        logger.debug('input', `Alles ausgewählt (${canvas.getObjects().length} Elemente)`)
+        const objects = canvas.getObjects().filter(o => o.selectable !== false)
+        logger.debug('input', `Alles ausgewählt (${objects.length} Elemente)`)
         canvas.discardActiveObject()
-        const objects = canvas.getObjects()
         if (objects.length === 0) return
         const sel = new fabric.ActiveSelection(objects, { canvas })
         canvas.setActiveObject(sel)
@@ -206,44 +211,59 @@ export default function App() {
         return
       }
     }
+
+    // Record a finished nudge (key released) for undo and auto-length
+    const keyUpHandler = (e: KeyboardEvent) => {
+      if (!canvas || !e.key.startsWith('Arrow') || isTypingTarget(e.target)) return
+      const active = canvas.getActiveObject()
+      if (active) canvas.fire('object:modified', { target: active })
+    }
+
     window.addEventListener('keydown', handler)
-    return () => window.removeEventListener('keydown', handler)
-  }, [canvas, history])
+    window.addEventListener('keyup', keyUpHandler)
+    return () => {
+      window.removeEventListener('keydown', handler)
+      window.removeEventListener('keyup', keyUpHandler)
+    }
+  }, [canvas, undo, redo])
+
+  const openCodeDialog = useCallback((editInfo: CodeEditInfo | null) => {
+    setCodeEditInfo(editInfo)
+    setCodeDialogUsed(true)
+    setShowCodeDialog(true)
+  }, [])
+
+  const openNewCodeDialog = useCallback(() => openCodeDialog(null), [openCodeDialog])
 
   const handleCanvasReady = useCallback((c: fabric.Canvas) => {
     setCanvas(c)
 
     // Double-click on a code element opens the edit dialog
     c.on('mouse:dblclick', (opt) => {
-      const target = opt.target as CodeObject | undefined
-      if (!target) return
-      const barcodeType = target.barcodeType
-      if (!barcodeType) return // Not a code element
+      const target = opt.target
+      if (!target?.barcodeType) return // Not a code element
 
       editingObjectRef.current = target
-      setCodeEditInfo({
-        type: barcodeType,
+      openCodeDialog({
+        type: target.barcodeType,
         data: target.barcodeData ?? '',
-        scale: 2,
-        ecLevel: undefined,
+        scale: target.barcodeScale ?? 2,
+        ecLevel: target.barcodeEcLevel,
         label: target.barcodeLabel,
+        barColor: target.barcodeBarColor,
+        bgColor: target.barcodeBgColor,
         fieldValues: target.barcodeFieldValues,
       })
-      setShowCodeDialog(true)
     })
-  }, [])
-
-  const handleSelectionChange = useCallback((obj: fabric.FabricObject | null) => {
-    setSelectedObject(obj)
-  }, [])
+  }, [openCodeDialog])
 
   const handleLabelSizeChange = useCallback((size: LabelSize) => {
     if (canvas && canvas.getObjects().length > 0) {
       // Calculate scale factors between old and new label dimensions
       const oldW = canvas.width ?? 1
       const oldH = canvas.height ?? 1
-      const newW = Math.round((size.heightPx ?? size.widthPx) * 0.5) // display length
-      const newH = Math.round(size.widthPx * 0.5) // display width
+      const newW = Math.round((size.heightPx ?? size.widthPx) * DISPLAY_SCALE) // display length
+      const newH = Math.round(size.widthPx * DISPLAY_SCALE) // display width
 
       const scaleX = newW / oldW
       const scaleY = newH / oldH
@@ -298,73 +318,36 @@ export default function App() {
     if (size) setLabelSize(size)
 
     try {
-      const json = JSON.parse(template.canvasJSON)
-      await canvas.loadFromJSON(json)
+      await canvas.loadFromJSON(JSON.parse(template.canvasJSON))
       canvas.renderAll()
     } catch (err) {
-      console.error('Template load error:', err)
+      logger.error('template', 'Vorlage konnte nicht geladen werden', err)
     }
 
     setShowTemplates(false)
   }
 
-  const handleInsertCode = useCallback((config: CodeConfig, mode: 'replace' | 'new' = 'new') => {
+  const handleInsertCode = useCallback(async (config: CodeConfig, mode: 'replace' | 'new' = 'new') => {
     if (!canvas) return
     logger.info('code', `Code ${mode === 'replace' ? 'ersetzt' : 'eingefügt'}: ${config.type}`, { type: config.type, data: config.data.slice(0, 50), scale: config.scale })
+
+    // Capture the ref BEFORE the first await (closing the dialog clears it)
+    const editObj = editingObjectRef.current
+    editingObjectRef.current = null
+
     try {
-      const codeCanvas = document.createElement('canvas')
-      const opts: import('bwip-js').RenderOptions & { eclevel?: string } = { bcid: config.type, text: config.data, scale: config.scale }
-      const qrTypes = new Set(['qrcode', 'microqrcode', 'rectangularmicroqrcode', 'swissqrcode', 'gs1qrcode'])
-      const matrixTypes = new Set(['datamatrix', 'datamatrixrectangular', 'gs1datamatrix', 'azteccode', 'azteccodecompact',
-        'pdf417', 'pdf417compact', 'micropdf417', 'maxicode', 'codeone', 'dotcode', 'hanxin', 'ultracode', 'aztecrune', 'rectangularmicroqrcode'])
-
-      if (qrTypes.has(config.type)) opts.eclevel = config.ecLevel ?? 'M'
-      else if (!matrixTypes.has(config.type)) { opts.height = 12; opts.includetext = true; opts.textxalign = 'center' }
-      if (config.barColor) opts.barcolor = config.barColor
-      if (config.bgColor) opts.backgroundcolor = config.bgColor
-
-      bwipjs.toCanvas(codeCanvas, opts)
-      const dataUrl = codeCanvas.toDataURL('image/png')
-
-      // Capture ref BEFORE async image load (onClose clears the ref)
-      const editObj = editingObjectRef.current
-      editingObjectRef.current = null
-
-      const imgEl = new Image()
-      imgEl.onload = () => {
-
-        const img = new fabric.FabricImage(imgEl, {
-          left: 0,
-          top: 0,
-          scaleX: DISPLAY_SCALE,
-          scaleY: DISPLAY_SCALE,
-        })
-        const codeImg = img as CodeObject
-        codeImg.barcodeData = config.data
-        codeImg.barcodeType = config.type
-        codeImg.barcodeLabel = config.label
-
-        if (editObj && mode === 'replace') {
-          // Get the center of the old element
-          const oldCenter = editObj.getCenterPoint()
-
-          // Add new element, then position its center at the old center
-          canvas.add(img)
-          img.setPositionByOrigin(oldCenter, 'center', 'center')
-          img.setCoords()
-
-          canvas.remove(editObj)
-          canvas.setActiveObject(img)
-          canvas.renderAll()
-        } else {
-          canvas.add(img)
-          canvas.centerObject(img)
-          img.setCoords()
-          canvas.setActiveObject(img)
-          canvas.renderAll()
-        }
+      const img = await createCodeImage(config)
+      if (editObj && mode === 'replace') {
+        // Put the new element where the old one was
+        img.setPositionByOrigin(editObj.getCenterPoint(), 'center', 'center')
+        canvas.remove(editObj)
+      } else {
+        canvas.centerObject(img)
       }
-      imgEl.src = dataUrl
+      canvas.add(img)
+      img.setCoords()
+      canvas.setActiveObject(img)
+      canvas.renderAll()
     } catch (err) {
       logger.error('code', 'Code-Generierung fehlgeschlagen', err)
     }
@@ -376,8 +359,14 @@ export default function App() {
     editingObjectRef.current = null
   }, [])
 
-  const [mobilePanel, setMobilePanel] = useState<'none' | 'tools' | 'layers' | 'properties' | 'label'>('none')
-  const toggleMobilePanel = (p: typeof mobilePanel) => setMobilePanel(prev => prev === p ? 'none' : p)
+  const toggleMobilePanel = (p: MobilePanel) => setMobilePanel(prev => prev === p ? 'none' : p)
+
+  const mobileTab = (panel: MobilePanel, icon: React.ReactNode, label: string) => (
+    <button onClick={() => toggleMobilePanel(panel)} className={`flex-1 flex flex-col items-center gap-0.5 py-2 ${mobilePanel === panel ? 'text-blue-500' : 'text-gray-400'}`}>
+      {icon}
+      <span className="text-[10px]">{label}</span>
+    </button>
+  )
 
   return (
     <div className="h-dvh flex flex-col bg-gray-50 dark:bg-gray-900 dark:text-gray-100">
@@ -388,8 +377,6 @@ export default function App() {
           <PrinterStatus
             connected={printer.connected}
             status={printer.status}
-            error={printer.error}
-            isSupported={printer.isSupported}
             detectedModel={printer.detectedModel?.name}
             printMode={printMode}
             onClick={() => setShowSettings(true)}
@@ -407,7 +394,7 @@ export default function App() {
       {/* ═══ DESKTOP-ONLY: Label selector + Toolbar ═══ */}
       <div className="hidden lg:block">
         <LabelSizeSelector selected={labelSize} onChange={handleLabelSizeChange} printer={printerModel} onPrinterChange={setPrinterModel} bgColor={canvasBgColor} onBgColorChange={handleBgColorChange} />
-        <Toolbar canvas={canvas} onUndo={history.undo} onRedo={history.redo} onOpenCodeDialog={() => { setCodeEditInfo(null); setShowCodeDialog(true) }} onInsertCode={handleInsertCode} />
+        <Toolbar canvas={canvas} onUndo={undo} onRedo={redo} onOpenCodeDialog={openNewCodeDialog} onInsertCode={handleInsertCode} />
       </div>
 
       {/* ═══ MAIN CONTENT ═══ */}
@@ -416,9 +403,8 @@ export default function App() {
         <LayerPanel canvas={canvas} selectedObject={selectedObject} onSelect={setSelectedObject} />
         <LabelCanvas
           labelSize={labelSize}
-          canvas={canvas}
           onCanvasReady={handleCanvasReady}
-          onSelectionChange={handleSelectionChange}
+          onSelectionChange={setSelectedObject}
           onLengthChange={setCurrentLengthMm}
         />
         <PropertiesPanel canvas={canvas} selectedObject={selectedObject} />
@@ -432,7 +418,7 @@ export default function App() {
             {/* Panel header with close */}
             <div className="flex items-center justify-between px-3 py-2 border-b border-gray-100 dark:border-gray-700 sticky top-0 bg-white dark:bg-gray-800 z-10">
               <span className="text-xs font-bold text-gray-500 uppercase">
-                {mobilePanel === 'tools' && t('tool.text').replace(/^.*$/, 'Werkzeuge')}
+                {mobilePanel === 'tools' && 'Werkzeuge'}
                 {mobilePanel === 'layers' && t('layers.title')}
                 {mobilePanel === 'properties' && t('props.title')}
                 {mobilePanel === 'label' && t('label.label')}
@@ -445,7 +431,7 @@ export default function App() {
             {/* Tools panel */}
             {mobilePanel === 'tools' && (
               <div className="p-2">
-                <Toolbar canvas={canvas} onUndo={history.undo} onRedo={history.redo} onOpenCodeDialog={() => { setCodeEditInfo(null); setShowCodeDialog(true) }} onInsertCode={handleInsertCode} />
+                <Toolbar canvas={canvas} onUndo={undo} onRedo={redo} onOpenCodeDialog={openNewCodeDialog} onInsertCode={handleInsertCode} />
               </div>
             )}
 
@@ -474,22 +460,10 @@ export default function App() {
 
         {/* Bottom navigation bar */}
         <div className="flex items-center border-t border-gray-300 dark:border-gray-600 safe-area-bottom" style={{ backgroundColor: dark ? '#1e293b' : '#ffffff' }}>
-          <button onClick={() => toggleMobilePanel('tools')} className={`flex-1 flex flex-col items-center gap-0.5 py-2 ${mobilePanel === 'tools' ? 'text-blue-500' : 'text-gray-400'}`}>
-            <Wrench size={18} />
-            <span className="text-[10px]">Werkzeuge</span>
-          </button>
-          <button onClick={() => toggleMobilePanel('layers')} className={`flex-1 flex flex-col items-center gap-0.5 py-2 ${mobilePanel === 'layers' ? 'text-blue-500' : 'text-gray-400'}`}>
-            <Layers size={18} />
-            <span className="text-[10px]">{t('layers.title')}</span>
-          </button>
-          <button onClick={() => toggleMobilePanel('properties')} className={`flex-1 flex flex-col items-center gap-0.5 py-2 ${mobilePanel === 'properties' ? 'text-blue-500' : 'text-gray-400'}`}>
-            <SlidersHorizontal size={18} />
-            <span className="text-[10px]">{t('props.title')}</span>
-          </button>
-          <button onClick={() => toggleMobilePanel('label')} className={`flex-1 flex flex-col items-center gap-0.5 py-2 ${mobilePanel === 'label' ? 'text-blue-500' : 'text-gray-400'}`}>
-            <Tag size={18} />
-            <span className="text-[10px]">{t('label.label')}</span>
-          </button>
+          {mobileTab('tools', <Wrench size={18} />, 'Werkzeuge')}
+          {mobileTab('layers', <Layers size={18} />, t('layers.title'))}
+          {mobileTab('properties', <SlidersHorizontal size={18} />, t('props.title'))}
+          {mobileTab('label', <Tag size={18} />, t('label.label'))}
           <button onClick={() => setShowPrint(true)} className="flex-1 flex flex-col items-center gap-0.5 py-2 text-blue-500">
             <Printer size={18} />
             <span className="text-[10px] font-bold">{t('app.print')}</span>
@@ -502,49 +476,54 @@ export default function App() {
       </div>
 
       {/* Modals */}
-      <TemplateGallery
-        open={showTemplates}
-        onClose={() => setShowTemplates(false)}
-        onLoadTemplate={handleLoadTemplate}
-      />
-      <PrintDialog
-        open={showPrint}
-        onClose={() => setShowPrint(false)}
-        canvas={canvas}
-        labelSize={labelSize}
-        currentLengthMm={currentLengthMm}
-        connected={printer.connected}
-        device={printer.device}
-        onPrint={printer.print}
-        printMode={printMode}
-        detectedModel={printer.detectedModel?.name}
-        onOpenSettings={() => { setShowPrint(false); setShowSettings(true) }}
-      />
-      <CodeDialog
-        open={showCodeDialog}
-        onClose={handleCloseCodeDialog}
-        onInsert={handleInsertCode}
-        editInfo={codeEditInfo}
-      />
-      <SettingsDialog
-        open={showSettings}
-        onClose={() => setShowSettings(false)}
-        settings={appSettings}
-        onSettingsChange={setAppSettings}
-        printer={printerModel}
-        onPrinterChange={setPrinterModel}
-        dark={dark}
-        darkPreference={darkMode.preference}
-        onDarkPreferenceChange={darkMode.setPreference}
-        printMode={printMode}
-        onPrintModeChange={(m) => { setPrintMode(m); localStorage.setItem('ptouch-print-mode', m) }}
-        printerConnected={printer.connected}
-        printerDetectedModel={printer.detectedModel?.name}
-        onPrinterConnect={printer.connect}
-        onPrinterDisconnect={printer.disconnect}
-        isWebUsbSupported={printer.isSupported}
-        printerDevice={printer.device}
-      />
+      <Suspense fallback={null}>
+        {showTemplates && (
+          <TemplateGallery
+            onClose={() => setShowTemplates(false)}
+            onLoadTemplate={handleLoadTemplate}
+          />
+        )}
+        {showPrint && (
+          <PrintDialog
+            onClose={() => setShowPrint(false)}
+            canvas={canvas}
+            labelSize={labelSize}
+            currentLengthMm={currentLengthMm}
+            connected={printer.connected}
+            device={printer.device}
+            onPrint={printer.print}
+            printMode={printMode}
+            detectedModel={printer.detectedModel?.name}
+            onOpenSettings={() => { setShowPrint(false); setShowSettings(true) }}
+          />
+        )}
+        {codeDialogUsed && (
+          <CodeDialog
+            open={showCodeDialog}
+            onClose={handleCloseCodeDialog}
+            onInsert={handleInsertCode}
+            editInfo={codeEditInfo}
+          />
+        )}
+        {showSettings && (
+          <SettingsDialog
+            onClose={() => setShowSettings(false)}
+            settings={appSettings}
+            onSettingsChange={setAppSettings}
+            printer={printerModel}
+            onPrinterChange={setPrinterModel}
+            dark={dark}
+            darkPreference={darkMode.preference}
+            onDarkPreferenceChange={darkMode.setPreference}
+            printMode={printMode}
+            onPrintModeChange={(m) => { setPrintMode(m); localStorage.setItem('ptouch-print-mode', m) }}
+            printerConnected={printer.connected}
+            onPrinterConnect={printer.connect}
+            isWebUsbSupported={printer.isSupported}
+            printerDevice={printer.device}
+          />
+        )}
+      </Suspense>
     </div>
   )
 }

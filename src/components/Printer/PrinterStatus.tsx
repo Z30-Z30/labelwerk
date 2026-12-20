@@ -4,14 +4,12 @@ import { useTranslation } from '../../hooks/useTranslation'
 interface Props {
   connected: boolean
   status: string
-  error?: string
-  isSupported: boolean
   detectedModel?: string
   printMode: 'webusb' | 'system' | 'network'
   onClick: () => void
 }
 
-export function PrinterStatus({ connected, status, error, isSupported, detectedModel, printMode, onClick }: Props) {
+export function PrinterStatus({ connected, status, detectedModel, printMode, onClick }: Props) {
   const { t } = useTranslation()
 
   if (status === 'connecting') {

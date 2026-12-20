@@ -692,7 +692,7 @@ const ALL_TRANSLATIONS: Record<Locale, Translations> = { de, en, fr, it, es, pt,
 
 // ── Runtime ──
 let currentLocale: Locale = 'de'
-let listeners: Set<() => void> = new Set()
+const listeners: Set<() => void> = new Set()
 
 function detectBrowserLocale(): Locale {
   const lang = navigator.language?.toLowerCase() ?? ''
@@ -739,5 +739,5 @@ export function t(key: string, params?: Record<string, string | number>): string
 
 export function subscribeLocale(fn: () => void) {
   listeners.add(fn)
-  return () => listeners.delete(fn)
+  return () => { listeners.delete(fn) }
 }

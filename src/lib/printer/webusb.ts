@@ -1,11 +1,15 @@
 const BROTHER_VENDOR_ID = 0x04f9
 
-export async function connectPrinter(): Promise<USBDevice> {
-  const device = await navigator.usb.requestDevice({
+/**
+ * Open a printer. Pass an already paired device to connect to it directly;
+ * without one the browser's device chooser is shown.
+ */
+export async function connectPrinter(existing?: USBDevice): Promise<USBDevice> {
+  const device = existing ?? await navigator.usb.requestDevice({
     filters: [{ vendorId: BROTHER_VENDOR_ID }],
   })
 
-  await device.open()
+  if (!device.opened) await device.open()
 
   if (device.configuration === null) {
     await device.selectConfiguration(1)
@@ -32,8 +36,7 @@ export async function sendData(device: USBDevice, data: Uint8Array): Promise<voi
   // Send in chunks of 16384 bytes
   const chunkSize = 16384
   for (let offset = 0; offset < data.length; offset += chunkSize) {
-    const chunk = data.slice(offset, offset + chunkSize)
-    await device.transferOut(endpoint.endpointNumber, chunk)
+    await device.transferOut(endpoint.endpointNumber, data.slice(offset, offset + chunkSize))
   }
 }
 

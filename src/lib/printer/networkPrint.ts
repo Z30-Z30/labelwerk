@@ -47,12 +47,25 @@ export async function testConnection(url?: string): Promise<{ ok: boolean; messa
   }
 }
 
+/**
+ * Base64-encode binary data. Works in chunks: spreading a whole print job
+ * (often > 100 KB) into String.fromCharCode() exceeds the argument limit
+ * and throws a RangeError.
+ */
+export function bytesToBase64(data: Uint8Array): string {
+  const CHUNK = 0x8000
+  let binary = ''
+  for (let i = 0; i < data.length; i += CHUNK) {
+    binary += String.fromCharCode(...data.subarray(i, i + CHUNK))
+  }
+  return btoa(binary)
+}
+
 export async function networkPrint(data: Uint8Array, url?: string, usbPath?: string): Promise<void> {
   const baseUrl = url ?? getNetworkUrl()
   const path = usbPath ?? getUsbPath()
 
-  // Convert Uint8Array to base64
-  const base64 = btoa(String.fromCharCode(...data))
+  const base64 = bytesToBase64(data)
 
   logger.info('print', `Netzwerk-Druck an ${baseUrl} (${data.length} Bytes, USB: ${path})`)
 

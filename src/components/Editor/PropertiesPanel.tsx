@@ -1,30 +1,29 @@
 import { useState, useEffect, useRef } from 'react'
-import * as fabric from 'fabric'
-import bwipjs from 'bwip-js'
-import { DISPLAY_SCALE } from '../../lib/printer/labels'
+import type * as fabric from 'fabric'
 import { ScrubInput } from '../ui/ScrubInput'
 import { ColorPicker } from '../ui/ColorPicker'
 import { getFontsGrouped, loadSystemFonts, isLocalFontsSupported } from '../../lib/fonts'
 import { useTranslation } from '../../hooks/useTranslation'
+import { useCanvasRefresh, OBJECT_MODIFIED_EVENTS } from '../../hooks/useCanvasRefresh'
+import { createCodeImage, isCodeObject, isTextObject, objectKey } from '../../lib/canvas/objects'
+import { is2dCode } from '../../lib/barcode'
+import { logger } from '../../lib/logger'
 
 interface Props {
   canvas: fabric.Canvas | null
   selectedObject: fabric.FabricObject | null
 }
 
+// How long to wait after the last property change before recording an undo step
+const COMMIT_DELAY_MS = 400
+
 export function PropertiesPanel({ canvas, selectedObject }: Props) {
   const { t } = useTranslation()
-  const [, setTick] = useState(0)
-
   // Re-render when object is modified
-  useEffect(() => {
-    if (!canvas) return
-    const handler = () => setTick(t => t + 1)
-    canvas.on('object:modified', handler)
-    return () => {
-      canvas.off('object:modified', handler)
-    }
-  }, [canvas])
+  const refresh = useCanvasRefresh(canvas, OBJECT_MODIFIED_EVENTS)
+  const commitTimer = useRef<number | undefined>(undefined)
+
+  useEffect(() => () => window.clearTimeout(commitTimer.current), [])
 
   if (!selectedObject) {
     return (
@@ -34,50 +33,61 @@ export function PropertiesPanel({ canvas, selectedObject }: Props) {
     )
   }
 
-  const isText = selectedObject instanceof fabric.Textbox || selectedObject instanceof fabric.IText
-  const isBarcode = (selectedObject as any).barcodeData !== undefined
+  const isText = isTextObject(selectedObject)
+  const isBarcode = isCodeObject(selectedObject)
 
-  const updateProp = (key: string, value: any) => {
-    selectedObject.set(key as any, value)
+  const updateProp = (key: string, value: unknown) => {
+    selectedObject.set(key, value)
+    selectedObject.setCoords() // keep selection handles and hit area in sync
     canvas?.renderAll()
-    setTick(t => t + 1)
+    refresh()
+
+    // Record the change for undo/redo once the user stops adjusting
+    // (scrubbing a value fires many updates in a row).
+    window.clearTimeout(commitTimer.current)
+    commitTimer.current = window.setTimeout(() => {
+      canvas?.fire('object:modified', { target: selectedObject })
+    }, COMMIT_DELAY_MS)
+  }
+
+  const changeLayer = (move: (c: fabric.Canvas) => void) => {
+    if (!canvas) return
+    move(canvas)
+    canvas.renderAll()
+    canvas.fire('object:modified', { target: selectedObject })
   }
 
   const updateBarcodeData = async (newValue: string) => {
-    if (!canvas) return
-    const type = (selectedObject as any).barcodeType || 'code128'
+    if (!canvas || newValue === selectedObject.barcodeData) return
+    const old = selectedObject
+    const type = old.barcodeType || 'code128'
     try {
-      const barcodeCanvas = document.createElement('canvas')
-      const opts: any = {
-        bcid: type,
-        text: newValue,
-        scale: type === 'qrcode' ? 3 : 2,
-      }
-      if (type === 'qrcode') {
-        opts.width = 30
-        opts.height = 30
-      } else {
-        opts.height = 12
-        opts.includetext = true
-        opts.textxalign = 'center'
-      }
-      bwipjs.toCanvas(barcodeCanvas, opts)
-
-      const img = new fabric.FabricImage(barcodeCanvas, {
-        left: selectedObject.left,
-        top: selectedObject.top,
-        scaleX: DISPLAY_SCALE,
-        scaleY: DISPLAY_SCALE,
+      // Same settings the code was created with; only the data changes
+      const img = await createCodeImage({
+        type,
+        label: old.barcodeLabel,
+        data: newValue,
+        scale: old.barcodeScale ?? (is2dCode(type) ? 3 : 2),
+        ecLevel: old.barcodeEcLevel,
+        barColor: old.barcodeBarColor,
+        bgColor: old.barcodeBgColor,
       })
-      ;(img as any).barcodeData = newValue
-      ;(img as any).barcodeType = type
+      img.set({
+        left: old.left,
+        top: old.top,
+        originX: old.originX,
+        originY: old.originY,
+        scaleX: old.scaleX,
+        scaleY: old.scaleY,
+        angle: old.angle,
+      })
 
-      canvas.remove(selectedObject)
+      canvas.remove(old)
       canvas.add(img)
       canvas.setActiveObject(img)
       canvas.renderAll()
     } catch (err) {
-      console.error('Barcode update error:', err)
+      logger.error('code', 'Code konnte nicht aktualisiert werden', err)
     }
   }
 
@@ -153,25 +163,25 @@ export function PropertiesPanel({ canvas, selectedObject }: Props) {
         <label className="text-gray-500 text-xs uppercase tracking-wide">{t('props.layer')}</label>
         <div className="grid grid-cols-2 gap-1">
           <button
-            onClick={() => { canvas?.bringObjectToFront(selectedObject); canvas?.renderAll(); canvas?.fire('object:modified'); setTick(tk => tk + 1) }}
+            onClick={() => changeLayer(c => c.bringObjectToFront(selectedObject))}
             className="px-2 py-1 rounded border border-gray-300 text-xs hover:bg-gray-50"
           >
             {t('props.layerFront')}
           </button>
           <button
-            onClick={() => { canvas?.sendObjectToBack(selectedObject); canvas?.renderAll(); canvas?.fire('object:modified'); setTick(tk => tk + 1) }}
+            onClick={() => changeLayer(c => c.sendObjectToBack(selectedObject))}
             className="px-2 py-1 rounded border border-gray-300 text-xs hover:bg-gray-50"
           >
             {t('props.layerBack')}
           </button>
           <button
-            onClick={() => { canvas?.bringObjectForward(selectedObject); canvas?.renderAll(); canvas?.fire('object:modified'); setTick(tk => tk + 1) }}
+            onClick={() => changeLayer(c => c.bringObjectForward(selectedObject))}
             className="px-2 py-1 rounded border border-gray-300 text-xs hover:bg-gray-50"
           >
             {t('props.layerUp')}
           </button>
           <button
-            onClick={() => { canvas?.sendObjectBackwards(selectedObject); canvas?.renderAll(); canvas?.fire('object:modified'); setTick(tk => tk + 1) }}
+            onClick={() => changeLayer(c => c.sendObjectBackwards(selectedObject))}
             className="px-2 py-1 rounded border border-gray-300 text-xs hover:bg-gray-50"
           >
             {t('props.layerDown')}
@@ -255,11 +265,12 @@ export function PropertiesPanel({ canvas, selectedObject }: Props) {
       {isBarcode && (
         <div className="space-y-2">
           <label className="text-gray-500 text-xs uppercase tracking-wide">
-            {(selectedObject as any).barcodeType === 'qrcode' ? 'QR-Code Inhalt' : 'Barcode Daten'}
+            {selectedObject.barcodeType === 'qrcode' ? 'QR-Code Inhalt' : 'Barcode Daten'}
           </label>
           <input
+            key={objectKey(selectedObject)}
             type="text"
-            defaultValue={(selectedObject as any).barcodeData}
+            defaultValue={selectedObject.barcodeData}
             onBlur={e => updateBarcodeData(e.target.value)}
             onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
             className="w-full border border-gray-300 rounded px-2 py-1"

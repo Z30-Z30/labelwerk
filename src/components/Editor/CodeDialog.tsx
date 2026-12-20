@@ -1,7 +1,6 @@
-import { useState, useRef, useEffect, useCallback } from 'react'
-import { X, AlertCircle, Camera } from 'lucide-react'
-import { CodeScanner } from './CodeScanner'
-import bwipjs from 'bwip-js'
+import { useState, useRef, useEffect, lazy, Suspense } from 'react'
+import { X, AlertCircle, Camera, Download, Upload } from 'lucide-react'
+import { renderCode, renderCodeToDataUrl, isQrCode, type CodeRenderSpec } from '../../lib/barcode'
 import { STRUCTURED_CODES, getDefaultValues, type CodeField } from '../../lib/codeFields'
 import {
   loadSavedCodes, saveCode, deleteSavedCode,
@@ -9,8 +8,10 @@ import {
   exportCodes, importCodes,
   type SavedCode,
 } from '../../lib/codeStore'
-import { Download, Upload } from 'lucide-react'
 import { useTranslation } from '../../hooks/useTranslation'
+
+// The camera scanner (html5-qrcode) is only loaded when it is actually used
+const CodeScanner = lazy(() => import('./CodeScanner').then(m => ({ default: m.CodeScanner })))
 
 export interface CodeConfig {
   type: string
@@ -20,6 +21,7 @@ export interface CodeConfig {
   ecLevel?: string
   barColor?: string
   bgColor?: string
+  fieldValues?: Record<string, string>
 }
 
 interface CodeType {
@@ -27,7 +29,6 @@ interface CodeType {
   label: string
   placeholder: string
   hint: string
-  is2d: boolean
 }
 
 const CODE_CATEGORIES = [
@@ -155,12 +156,7 @@ const CODE_CATEGORIES = [
 ]
 
 // Build a flat lookup
-const ALL_CODES: CodeType[] = CODE_CATEGORIES.flatMap(cat =>
-  cat.codes.map(c => ({
-    ...c,
-    is2d: ['2D / Matrix Codes'].includes(cat.label),
-  }))
-)
+const ALL_CODES: CodeType[] = CODE_CATEGORIES.flatMap(cat => cat.codes)
 
 const QR_EC_LEVELS = [
   { id: 'L', label: 'L — Niedrig (7%)' },
@@ -169,8 +165,7 @@ const QR_EC_LEVELS = [
   { id: 'H', label: 'H — Hoch (30%)' },
 ]
 
-const IS_QR = new Set(['qrcode', 'microqrcode', 'rectangularmicroqrcode', 'swissqrcode', 'gs1qrcode', 'gs1dlqrcode'])
-const IS_2D = new Set(ALL_CODES.filter(c => c.is2d).map(c => c.id))
+const CODE_BY_ID = new Map(ALL_CODES.map(c => [c.id, c]))
 
 export interface CodeEditInfo {
   type: string
@@ -178,6 +173,8 @@ export interface CodeEditInfo {
   scale: number
   ecLevel?: string
   label?: string
+  barColor?: string
+  bgColor?: string
   fieldValues?: Record<string, string>
 }
 
@@ -200,59 +197,46 @@ export function CodeDialog({ open, onClose, onInsert, editInfo }: Props) {
   const [savedCodes, setSavedCodes] = useState<SavedCode[]>([])
   const [recentCodes, setRecentCodes] = useState<SavedCode[]>([])
   const [libSearch, setLibSearch] = useState('')
-  const [, setTick] = useState(0)
   const [showScanner, setShowScanner] = useState(false)
   const [barColor, setBarColor] = useState('#000000')
   const [bgColor, setBgColor] = useState('#ffffff')
   const importInputRef = useRef<HTMLInputElement>(null)
 
-  const editLoadedRef = useRef(false)
-
   const structuredDef = STRUCTURED_CODES[selectedType]
   const isStructured = !!structuredDef
   const effectiveData = isStructured ? structuredDef.assemble(fieldValues) : data
 
-  // Load edit info when dialog opens with editInfo
-  useEffect(() => {
-    if (!open) {
-      editLoadedRef.current = false
-      return
-    }
-    if (editInfo && !editLoadedRef.current) {
-      editLoadedRef.current = true
-      setSelectedType(editInfo.type)
-      setData(editInfo.data)
-      setScale(editInfo.scale)
-      setCodeName(editInfo.label ?? '')
-      if (editInfo.ecLevel) setEcLevel(editInfo.ecLevel)
-      if (editInfo.fieldValues) {
-        setFieldValues(editInfo.fieldValues)
-      } else {
+  // The dialog stays mounted so it remembers the last code between uses.
+  // Each time it opens, refresh the library and load the code being edited.
+  const [wasOpen, setWasOpen] = useState(false)
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (open) {
+      setSavedCodes(loadSavedCodes())
+      setRecentCodes(loadRecentCodes())
+      if (editInfo) {
+        setSelectedType(editInfo.type)
+        setData(editInfo.data)
+        setScale(editInfo.scale)
+        setCodeName(editInfo.label ?? '')
+        setBarColor(editInfo.barColor ?? '#000000')
+        setBgColor(editInfo.bgColor ?? '#ffffff')
+        if (editInfo.ecLevel) setEcLevel(editInfo.ecLevel)
         const def = STRUCTURED_CODES[editInfo.type]
-        if (def) setFieldValues(getDefaultValues(def))
+        if (editInfo.fieldValues) setFieldValues(editInfo.fieldValues)
+        else if (def) setFieldValues(def.disassemble?.(editInfo.data) ?? getDefaultValues(def))
       }
     }
-  }, [open, editInfo])
-
-  // Load library on open
-  useEffect(() => {
-    if (!open) return
-    const s = loadSavedCodes()
-    const r = loadRecentCodes()
-    if (s.length || r.length) {
-      setSavedCodes(s)
-      setRecentCodes(r)
-    }
-  }, [open])
+  }
 
   if (!open) return null
 
-  const typeInfo = ALL_CODES.find(c => c.id === selectedType)
-  const isQR = IS_QR.has(selectedType)
+  const typeInfo = CODE_BY_ID.get(selectedType)
+  const isQR = isQrCode(selectedType)
 
   const handleTypeChange = (id: string) => {
-    const currentInfo = ALL_CODES.find(c => c.id === selectedType)
-    const newInfo = ALL_CODES.find(c => c.id === id)
+    const currentInfo = CODE_BY_ID.get(selectedType)
+    const newInfo = CODE_BY_ID.get(id)
     const isDefault = data === currentInfo?.placeholder || data === ''
 
     setSelectedType(id)
@@ -265,17 +249,12 @@ export function CodeDialog({ open, onClose, onInsert, editInfo }: Props) {
 
     if (isDefault) {
       if (newInfo) setData(newInfo.placeholder)
-    } else if (!newStructured) {
-      // Only validate for non-structured types
-      try {
-        const testCanvas = document.createElement('canvas')
-        const opts: any = { bcid: id, text: data, scale: 1 }
-        if (IS_QR.has(id)) opts.eclevel = 'L'
-        else if (!IS_2D.has(id)) opts.height = 6
-        bwipjs.toCanvas(testCanvas, opts)
-      } catch {
-        if (newInfo) setData(newInfo.placeholder)
-      }
+    } else if (!newStructured && newInfo) {
+      // Keep the entered data if it is valid for the new type, otherwise
+      // fall back to that type's example.
+      const entered = data
+      renderCodeToDataUrl({ type: id, data: entered, scale: 1, ecLevel: 'L', barHeight: 6, includeText: false })
+        .catch(() => setData(current => (current === entered ? newInfo.placeholder : current)))
     }
   }
 
@@ -307,6 +286,7 @@ export function CodeDialog({ open, onClose, onInsert, editInfo }: Props) {
       ecLevel: isQR ? ecLevel : undefined,
       barColor: barColor !== '#000000' ? barColor : undefined,
       bgColor: bgColor !== '#ffffff' ? bgColor : undefined,
+      fieldValues: isStructured ? { ...fieldValues } : undefined,
     }, mode)
     onClose()
   }
@@ -326,7 +306,6 @@ export function CodeDialog({ open, onClose, onInsert, editInfo }: Props) {
     }
     saveCode(code)
     setSavedCodes(loadSavedCodes())
-    setTick(t => t + 1)
   }
 
   const handleLoadCode = (code: SavedCode) => {
@@ -427,9 +406,9 @@ export function CodeDialog({ open, onClose, onInsert, editInfo }: Props) {
               <div className="mt-2 text-sm text-gray-500">
                 {t('code.selected')} <strong className="text-gray-900">{typeInfo?.label}</strong> <span className="text-xs text-gray-400">({selectedType})</span>
               </div>
-              {(typeInfo as any)?.hint && (
+              {typeInfo?.hint && (
                 <p className="mt-1 text-xs text-gray-500 bg-blue-50 border border-blue-100 rounded-lg px-3 py-2 leading-relaxed">
-                  {(typeInfo as any).hint}
+                  {typeInfo.hint}
                 </p>
               )}
             </div>
@@ -673,8 +652,9 @@ export function CodeDialog({ open, onClose, onInsert, editInfo }: Props) {
         />
 
         {/* Code Scanner */}
+        {showScanner && (
+        <Suspense fallback={null}>
         <CodeScanner
-          open={showScanner}
           onClose={() => setShowScanner(false)}
           onScanned={(result) => {
             setSelectedType(result.format)
@@ -693,6 +673,8 @@ export function CodeDialog({ open, onClose, onInsert, editInfo }: Props) {
             setShowScanner(false)
           }}
         />
+        </Suspense>
+        )}
       </div>
     </div>
   )
@@ -703,63 +685,74 @@ function CodePreview({ type, data, scale, ecLevel, barColor, bgColor }: { type: 
   const { t } = useTranslation()
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [error, setError] = useState<string | null>(null)
+  const hasData = data.trim() !== ''
 
-  const render = useCallback(() => {
-    if (!canvasRef.current || !data.trim()) { setError(null); return }
-    try {
-      const opts: any = { bcid: type, text: data, scale: Math.max(1, scale * 0.8) }
-      if (IS_QR.has(type)) opts.eclevel = ecLevel ?? 'M'
-      else if (!IS_2D.has(type)) { opts.height = 10; opts.includetext = true; opts.textxalign = 'center' }
-      if (barColor && barColor !== '#000000') opts.barcolor = barColor
-      if (bgColor && bgColor !== '#ffffff') opts.backgroundcolor = bgColor
-      bwipjs.toCanvas(canvasRef.current, opts)
-      setError(null)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Invalid data')
-    }
-  }, [type, data, scale, ecLevel, barColor, bgColor])
-
+  // Debounced, so typing doesn't re-render the code on every keystroke
   useEffect(() => {
-    const timer = setTimeout(render, 200)
-    return () => clearTimeout(timer)
-  }, [render])
+    if (!hasData) return
+    let cancelled = false
+    const timer = setTimeout(() => {
+      const target = canvasRef.current
+      if (!target) return
+      const spec: CodeRenderSpec = { type, data, scale: Math.max(1, scale * 0.8), ecLevel, barColor, bgColor, barHeight: 10 }
+      renderCode(target, spec).then(
+        () => { if (!cancelled) setError(null) },
+        err => { if (!cancelled) setError(err instanceof Error ? err.message : 'Invalid data') },
+      )
+    }, 200)
+    return () => { cancelled = true; clearTimeout(timer) }
+  }, [type, data, hasData, scale, ecLevel, barColor, bgColor])
 
   return (
     <div className="rounded-lg p-6 flex flex-col items-center justify-center min-h-40 border border-gray-200" style={{ backgroundColor: bgColor || '#ffffff' }}>
-      {error ? (
-        <div className="flex items-center gap-2 text-sm text-red-500">
-          <AlertCircle size={16} /><span className="break-all">{error}</span>
-        </div>
-      ) : !data.trim() ? (
+      {!hasData ? (
         <p className="text-sm text-gray-400">{t('code.enterData')}</p>
       ) : (
-        <canvas ref={canvasRef} className="max-w-full max-h-48" />
+        <>
+          {error && (
+            <div className="flex items-center gap-2 text-sm text-red-500">
+              <AlertCircle size={16} /><span className="break-all">{error}</span>
+            </div>
+          )}
+          {/* Kept mounted while an error is shown, so the next valid input can render again */}
+          <canvas ref={canvasRef} className={`max-w-full max-h-48 ${error ? 'hidden' : ''}`} />
+        </>
       )}
     </div>
   )
 }
 
-// Small inline preview for dropdown items (rendered once)
+// Thumbnails for the type list. Each one is rendered once, when it first
+// scrolls into view, and then cached for the rest of the session — rendering
+// all ~90 symbologies up front made opening the dialog noticeably slow.
+const thumbnailCache = new Map<string, string | null>() // null = cannot be rendered
+
 function MiniPreview({ type }: { type: string }) {
-  const canvasRef = useRef<HTMLCanvasElement>(null)
-  const [ok, setOk] = useState(true)
+  const placeholderRef = useRef<HTMLDivElement>(null)
+  const [src, setSrc] = useState<string | null | undefined>(() => thumbnailCache.get(type))
 
   useEffect(() => {
-    if (!canvasRef.current) return
-    try {
-      const info = ALL_CODES.find(c => c.id === type)
-      const opts: any = { bcid: type, text: info?.placeholder ?? '123', scale: 1 }
-      if (IS_QR.has(type)) { opts.eclevel = 'L' }
-      else if (!IS_2D.has(type)) { opts.height = 6 }
-      bwipjs.toCanvas(canvasRef.current, opts)
-      setOk(true)
-    } catch {
-      setOk(false)
-    }
-  }, [type])
+    const el = placeholderRef.current
+    if (src !== undefined || !el) return
+    let cancelled = false
 
-  if (!ok) return <div className="w-8 h-6 bg-gray-100 rounded shrink-0" />
-  return <canvas ref={canvasRef} className="w-8 h-6 object-contain shrink-0 dark:invert dark:brightness-200" />
+    const observer = new IntersectionObserver(entries => {
+      if (!entries.some(e => e.isIntersecting)) return
+      observer.disconnect()
+      const example = CODE_BY_ID.get(type)?.placeholder ?? '123'
+      renderCodeToDataUrl({ type, data: example, scale: 1, ecLevel: 'L', barHeight: 6, includeText: false })
+        .catch(() => null)
+        .then(url => {
+          thumbnailCache.set(type, url)
+          if (!cancelled) setSrc(url)
+        })
+    })
+    observer.observe(el)
+    return () => { cancelled = true; observer.disconnect() }
+  }, [type, src])
+
+  if (!src) return <div ref={placeholderRef} className="w-8 h-6 bg-gray-100 rounded shrink-0" />
+  return <img src={src} alt="" className="w-8 h-6 object-contain shrink-0 dark:invert dark:brightness-200" />
 }
 
 // Structured field input

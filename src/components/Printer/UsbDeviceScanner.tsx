@@ -1,10 +1,9 @@
-import { useState, useEffect } from 'react'
-import { Usb, Plus, Check, Trash2, Circle } from 'lucide-react'
+import { useState, useEffect, useCallback } from 'react'
+import { Plus, Trash2, Circle } from 'lucide-react'
 import { useTranslation } from '../../hooks/useTranslation'
 import { findPrinterByProductId, type PrinterModel } from '../../lib/printer/labels'
 import { logger } from '../../lib/logger'
-
-const BROTHER_VENDOR_ID = 0x04f9
+import { BROTHER_VENDOR_ID } from '../../lib/printer/webusb'
 
 interface FoundDevice {
   productId: number
@@ -13,6 +12,20 @@ interface FoundDevice {
   model: PrinterModel | undefined
   device: USBDevice
   connected: boolean
+}
+
+async function listPairedPrinters(): Promise<FoundDevice[]> {
+  const usbDevices = await navigator.usb.getDevices()
+  return usbDevices
+    .filter(d => d.vendorId === BROTHER_VENDOR_ID)
+    .map(d => ({
+      productId: d.productId,
+      productName: d.productName ?? `Brother (0x${d.productId.toString(16)})`,
+      serialNumber: d.serialNumber ?? '',
+      model: findPrinterByProductId(d.productId),
+      device: d,
+      connected: d.opened ?? false,
+    }))
 }
 
 interface Props {
@@ -26,33 +39,23 @@ export function UsbDeviceScanner({ onSelect, isSupported, activeDevice }: Props)
   const [devices, setDevices] = useState<FoundDevice[]>([])
   const [loaded, setLoaded] = useState(false)
 
-  // Auto-scan on mount + re-scan when activeDevice changes
-  useEffect(() => {
-    if (!isSupported) return
-    scanDevices()
-  }, [isSupported, activeDevice])
-
-  const scanDevices = async () => {
+  const scanDevices = useCallback(async () => {
     if (!isSupported) return
     try {
-      const usbDevices = await navigator.usb.getDevices()
-      const brothers = usbDevices
-        .filter(d => d.vendorId === BROTHER_VENDOR_ID)
-        .map(d => ({
-          productId: d.productId,
-          productName: d.productName ?? `Brother (0x${d.productId.toString(16)})`,
-          serialNumber: d.serialNumber ?? '',
-          model: findPrinterByProductId(d.productId),
-          device: d,
-          connected: d.opened ?? false,
-        }))
+      const brothers = await listPairedPrinters()
       setDevices(brothers)
       setLoaded(true)
       logger.debug('usb', `${brothers.length} gekoppelte Brother-Drucker gefunden`)
     } catch (err) {
       logger.error('usb', 'USB-Scan fehlgeschlagen', err)
     }
-  }
+  }, [isSupported])
+
+  // Auto-scan on mount + re-scan when activeDevice changes
+  useEffect(() => {
+    const timer = setTimeout(scanDevices, 0)
+    return () => clearTimeout(timer)
+  }, [scanDevices, activeDevice])
 
   const pairNewDevice = async () => {
     if (!isSupported) return
