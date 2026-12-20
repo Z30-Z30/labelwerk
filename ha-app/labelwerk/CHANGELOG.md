@@ -1,3 +1,9 @@
+## 0.2.1
+
+- The Labelwerk mark now shows at the top left and under **Settings → Info**, in place of the old "PT" badge; the browser tab icon matches it.
+- **Settings → Info** shows the real version.
+- Documentation rewritten step by step, with screenshots and a troubleshooting section.
+
 ## 0.2.0
 
 - New setting **Settings → Printer → Auto power-off**: choose after how many minutes without a job the printer switches itself off, or never. The setting is stored in the printer. Brother does not document the command; it is the one Brother's own settings tool sends. Tested on a QL-700.

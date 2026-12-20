@@ -392,7 +392,7 @@ const translations: Record<string, string> = {
   "settings.followsBrowser": "Segue l'impostazione del browser (attualmente: {mode})",
   "settings.alwaysDark": "Sempre tema scuro",
   "settings.alwaysLight": "Sempre tema chiaro",
-  "settings.aboutVersion": "Versione 1.0.0",
+  "settings.aboutVersion": "Versione {version}",
   "settings.aboutDesc": "Editor di etichette basato su browser per stampanti Brother serie QL. Crea e stampa etichette direttamente tramite WebUSB — senza installare software.",
   "settings.aboutAllModels": "Supporta tutti i modelli Brother QL, da QL-500 a QL-1115NWB",
   "settings.aboutChrome": "WebUSB richiede Chrome o Edge (non Firefox/Safari)",

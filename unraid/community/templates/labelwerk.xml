@@ -16,7 +16,14 @@
   <ReadMe>https://raw.githubusercontent.com/Z30-Z30/unraid-templates/main/README.md</ReadMe>
   <Icon>https://raw.githubusercontent.com/Z30-Z30/unraid-templates/main/icon.png</Icon>
   <ExtraSearchTerms>brother ql p-touch label printer labels barcode qr home assistant</ExtraSearchTerms>
-  <Changes>Initial release</Changes>
+  <Screenshot>https://raw.githubusercontent.com/Z30-Z30/labelwerk/main/docs/screenshots/editor.png</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/Z30-Z30/labelwerk/main/docs/screenshots/templates.png</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/Z30-Z30/labelwerk/main/docs/screenshots/device-labels.png</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/Z30-Z30/labelwerk/main/docs/screenshots/printer-settings.png</Screenshot>
+  <Changes>### 2026-12-20
+- Auto power-off time of the printer can be set under Settings, Printer
+- Phone layout reworked: zoom buttons, two-finger zoom, panels no longer cover the label
+- Initial release</Changes>
   <License>MIT</License>
   <Date>2026-12-20</Date>
   <ExtraParams>--device-cgroup-rule="c 180:* rmw" --device-cgroup-rule="c 189:* rmw"</ExtraParams>

@@ -444,7 +444,7 @@ const de: Translations = {
   'settings.followsBrowser': 'Folgt der Browser-Einstellung (aktuell: {mode})',
   'settings.alwaysDark': 'Immer dunkles Design',
   'settings.alwaysLight': 'Immer helles Design',
-  'settings.aboutVersion': 'Version 1.0.0',
+  'settings.aboutVersion': 'Version {version}',
   'settings.aboutDesc': 'Browser-basierter Etiketten-Editor für Brother QL-Serie Drucker. Erstellt und druckt Etiketten direkt über WebUSB — ohne Software-Installation.',
   'settings.aboutAllModels': 'Unterstützt alle Brother QL-Modelle von QL-500 bis QL-1115NWB',
   'settings.aboutChrome': 'WebUSB erfordert Chrome oder Edge (nicht Firefox/Safari)',

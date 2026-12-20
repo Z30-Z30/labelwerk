@@ -392,7 +392,7 @@ const translations: Record<string, string> = {
   "settings.followsBrowser": "Follows the browser setting (currently: {mode})",
   "settings.alwaysDark": "Always dark theme",
   "settings.alwaysLight": "Always light theme",
-  "settings.aboutVersion": "Version 1.0.0",
+  "settings.aboutVersion": "Version {version}",
   "settings.aboutDesc": "Browser-based label editor for Brother QL series printers. Designs and prints labels directly via WebUSB — no software installation required.",
   "settings.aboutAllModels": "Supports all Brother QL models from QL-500 to QL-1115NWB",
   "settings.aboutChrome": "WebUSB requires Chrome or Edge (not Firefox/Safari)",

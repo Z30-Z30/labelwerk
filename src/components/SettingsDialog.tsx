@@ -5,6 +5,7 @@ import { getNetworkUrl, setNetworkUrl, getUsbPath, setUsbPath, testConnection, d
 import { UsbDeviceScanner } from './Printer/UsbDeviceScanner'
 import { LogViewer } from './LogViewer'
 import { LOCALE_NAMES, setLocale as setI18nLocale, getLocale, type Locale } from '../lib/i18n'
+import { Logo } from './Logo'
 import { useTranslation } from '../hooks/useTranslation'
 import { DEFAULT_SETTINGS, saveSettings, type AppSettings } from '../lib/settings'
 
@@ -372,10 +373,10 @@ export function SettingsDialog({ onClose, settings, onSettingsChange, printer, o
           {tab === 'about' && (
             <div className="space-y-4">
               <div className="flex items-center gap-3">
-                <div className="w-12 h-12 bg-blue-600 rounded-xl flex items-center justify-center text-white font-bold text-lg">PT</div>
+                <Logo size={48} className="shrink-0" />
                 <div>
                   <h3 className="font-semibold text-lg">Labelwerk</h3>
-                  <p className="text-sm text-gray-500">{t('settings.aboutVersion')}</p>
+                  <p className="text-sm text-gray-500">{t('settings.aboutVersion', { version: __APP_VERSION__ })}</p>
                 </div>
               </div>
 
@@ -404,7 +405,7 @@ export function SettingsDialog({ onClose, settings, onSettingsChange, printer, o
 
               <div className="pt-3 border-t border-gray-200 dark:border-gray-700">
                 <h4 className="font-medium text-sm mb-2">{t('settings.shortcuts')}</h4>
-                <div className="grid grid-cols-2 gap-1 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-xs">
                   {[
                     ['Ctrl+Z', 'Rückgängig'],
                     ['Ctrl+Y', 'Wiederherstellen'],
@@ -419,7 +420,7 @@ export function SettingsDialog({ onClose, settings, onSettingsChange, printer, o
                     ['Escape', 'Auswahl aufheben'],
                     ['Ctrl+Scroll', 'Zoom'],
                   ].map(([key, desc]) => (
-                    <div key={key} className="flex justify-between py-0.5">
+                    <div key={key} className="flex justify-between gap-2 py-0.5">
                       <kbd className="px-1.5 py-0.5 bg-gray-100 dark:bg-gray-700 rounded text-xs font-mono">{key}</kbd>
                       <span className="text-gray-500">{desc}</span>
                     </div>

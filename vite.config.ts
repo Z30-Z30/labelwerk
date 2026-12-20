@@ -48,6 +48,9 @@ export default defineConfig(({ mode }) => {
   return {
     // Relative paths: the app also works below a sub-path (reverse proxy, Home Assistant ingress)
     base: './',
+    define: {
+      __APP_VERSION__: JSON.stringify(JSON.parse(fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf8')).version),
+    },
     plugins: [react(), tailwindcss(), offlineSupport()],
     server: {
       host: true,

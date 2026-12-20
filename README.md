@@ -14,16 +14,35 @@ A label editor for Brother QL label printers that runs in the browser: text, pic
 
 Not affiliated with Brother Industries. "Brother", "P-touch" and "QL" are trademarks of their owners.
 
-## Ways to run it
+![The editor with a Wi-Fi label: layers on the left, the label in the middle, properties on the right](docs/screenshots/editor.png)
 
-| Where | How |
+| Templates | Device labels from Home Assistant |
 |---|---|
-| Home Assistant OS / Supervised | As an app with its own sidebar entry: [ha-app/](ha-app/README.md) |
-| Unraid | Community Applications template: [unraid/](unraid/README.md) |
-| Docker | `docker compose up -d` with [docker-compose.yml](docker-compose.yml) and `.env` (see [.env.example](.env.example)) |
-| Development | `npm install`, `npm run dev` |
+| ![Template gallery](docs/screenshots/templates.png) | ![Pick a device, tick the details, get a label with a QR code](docs/screenshots/device-labels.png) |
+| **Barcodes and QR codes** | **Printer settings** |
+| ![Code dialog with the list of code types](docs/screenshots/codes.png) | ![Printer settings with the auto power-off time](docs/screenshots/printer-settings.png) |
+
+On a phone, also inside the Home Assistant app:
+
+| Editor | Properties | Tools |
+|---|---|---|
+| ![Editor on a phone](docs/screenshots/phone-editor.png) | ![Properties panel on a phone](docs/screenshots/phone-properties.png) | ![Tools panel on a phone](docs/screenshots/phone-tools.png) |
+
+The screenshots show sample data.
+
+## Install
+
+| Where | Short version |
+|---|---|
+| **Home Assistant** OS / Supervised | Add the repository `https://github.com/Z30-Z30/labelwerk-ha-app` under **Settings → Apps → App store → ⋮ → Repositories**, install **Labelwerk**, turn on **Show in sidebar**. |
+| **Unraid** | Install **Labelwerk** from the **Apps** tab, or fetch the template from [Z30-Z30/unraid-templates](https://github.com/Z30-Z30/unraid-templates). |
+| **Docker** | `docker run -d -p 8080:8080 -v /dev/usb:/dev/usb --device-cgroup-rule="c 180:* rmw" ghcr.io/z30-z30/labelwerk` |
+
+**[Full installation guide](docs/installation.md)**: every step for the three variants, the first label, printing,
+device labels, phones, updating and troubleshooting.
 
 One image serves all three; inside Home Assistant it notices the Supervisor and takes its settings from there.
+The packaging lives in [ha-app/](ha-app/README.md) and [unraid/](unraid/README.md).
 
 ## The server
 

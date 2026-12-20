@@ -29,6 +29,7 @@ import { PrinterStatus } from './components/Printer/PrinterStatus'
 import { ToastStack } from './components/ui/Toasts'
 import { SaveTemplateDialog } from './components/Templates/SaveTemplateDialog'
 import { ProjectTabs } from './components/Projects/ProjectTabs'
+import { Logo } from './components/Logo'
 import type { CodeEditInfo, CodeConfig } from './components/Editor/CodeDialog'
 
 // Dialogs are loaded on demand — they (and the barcode / scanner libraries
@@ -489,7 +490,10 @@ export default function App() {
       {/* ═══ DESKTOP HEADER (hidden on mobile) ═══ */}
       <header className="hidden lg:flex items-center justify-between px-4 py-2 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 shadow-sm">
         <div className="flex items-center gap-3">
-          <h1 className="text-lg font-bold text-blue-600 dark:text-blue-400 m-0">Labelwerk</h1>
+          <div className="flex items-center gap-2">
+            <Logo size={28} />
+            <h1 className="text-lg font-bold text-blue-600 dark:text-blue-400 m-0">Labelwerk</h1>
+          </div>
           <PrinterStatus
             connected={printer.connected}
             status={printer.status}

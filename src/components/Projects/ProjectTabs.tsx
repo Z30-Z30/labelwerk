@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Plus, X, FolderOpen, Check, Loader2, Settings } from 'lucide-react'
 import type { ProjectTab } from '../../hooks/useProjects'
 import { useTranslation } from '../../hooks/useTranslation'
+import { Logo } from '../Logo'
 
 interface Props {
   tabs: ProjectTab[]
@@ -35,6 +36,8 @@ export function ProjectTabs({ tabs, activeId, unsaved, onSelect, onClose, onNew,
 
   return (
     <div className="flex items-end gap-1 pl-2 pr-3 pt-1.5 bg-gray-100 border-b border-gray-200 text-sm">
+      {/* Small screens have no header: the mark sits here */}
+      <Logo size={24} className="lg:hidden shrink-0 mb-2 mr-0.5" />
       <button
         onClick={onOpenBrowser}
         className="shrink-0 flex items-center gap-1.5 mb-1 px-2.5 py-1.5 rounded-lg text-gray-700 font-medium hover:bg-gray-50"

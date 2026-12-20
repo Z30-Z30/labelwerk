@@ -1,5 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect x="2" y="6" width="28" height="20" rx="3" fill="#2563eb" />
-  <rect x="5" y="9" width="22" height="14" rx="1" fill="white" />
-  <text x="16" y="20" text-anchor="middle" font-family="system-ui" font-size="10" font-weight="bold" fill="#2563eb">PT</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#2563eb" />
+  <rect x="56" y="132" width="400" height="248" rx="18" fill="#ffffff" />
+  <rect x="95" y="182" width="22" height="148" fill="#111827" />
+  <rect x="130" y="182" width="14" height="148" fill="#111827" />
+  <rect x="156" y="182" width="34" height="148" fill="#111827" />
+  <rect x="200" y="182" width="12" height="148" fill="#111827" />
+  <rect x="224" y="182" width="26" height="148" fill="#111827" />
+  <rect x="260" y="182" width="12" height="148" fill="#111827" />
+  <rect x="284" y="182" width="34" height="148" fill="#111827" />
+  <rect x="332" y="182" width="12" height="148" fill="#111827" />
+  <rect x="356" y="182" width="20" height="148" fill="#111827" />
+  <rect x="390" y="182" width="26" height="148" fill="#111827" />
 </svg>

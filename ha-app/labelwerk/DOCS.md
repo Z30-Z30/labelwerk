@@ -3,10 +3,37 @@
 A label editor for Brother QL label printers: text, pictures, barcodes and QR codes, 35 ready-made templates, and
 labels for your Home Assistant devices.
 
-## First start
+## Set-up
 
-1. Start the app and choose **Open Web UI**. Turn on **Show in sidebar** to keep the editor in the menu on the left.
-2. There is no separate sign-in: the editor is only reachable through Home Assistant, which checks who you are.
+1. Install the app and turn on **Show in sidebar** on its page.
+2. **Start** it and open **Labelwerk** in the sidebar.
+3. Plug the printer in (see [Where the printer is](#where-the-printer-is)) and switch it on.
+
+There is no separate sign-in: the editor is only reachable through Home Assistant, which checks who you are.
+
+## Where the printer is
+
+**Plugged into the Home Assistant device:** nothing to set up. Switch the printer on; in the editor the print mode
+**Network** is already selected.
+
+**Plugged into another machine** (for example a NAS or an Unraid server running Labelwerk as a Docker container):
+
+1. Install Labelwerk there as well and check that it prints from its own page
+   ([how to](https://github.com/Z30-Z30/labelwerk/blob/main/docs/installation.md)).
+2. Here, open the **Configuration** tab and enter that installation's address under **Print server**, for example
+   `http://192.168.1.20:8080`. It has to be reachable from the Home Assistant device.
+3. Save and restart the app. The **Log** tab then says where print jobs are passed on to.
+
+Keep both installations on the same version.
+
+## The first label
+
+1. Choose the roll that is in the printer under **Label**. The editor cannot see which roll is loaded; if the two do
+   not match, the printer refuses the job and its light blinks red.
+2. Start from **Templates**, or add text, a code, a picture or a shape.
+3. **Print**.
+
+![Template gallery](https://raw.githubusercontent.com/Z30-Z30/labelwerk/main/docs/screenshots/templates.png)
 
 ## Device labels
 
@@ -18,21 +45,25 @@ the editor; on small and round labels only the code is printed.
 The editor reads devices, entities and areas from Home Assistant and never changes anything there. No access token is
 needed.
 
-## Where the printer is
+![Device label dialog](https://raw.githubusercontent.com/Z30-Z30/labelwerk/main/docs/screenshots/device-labels.png)
 
-**Plugged into the Home Assistant device:** nothing to set up. Switch the printer on; in the editor the print mode
-**Network** is already selected.
+## The printer switches itself off
 
-**Plugged into another machine** (for example a NAS running the editor's Docker container): enter that installation's
-address under **Configuration → Print server**, for example `http://192.168.1.20:8080`, and restart the app. Print jobs
-are then passed on to it.
+A QL printer switches itself off after an hour without a job (factory setting) and then stays invisible until someone
+presses its power button. In the editor open **Settings → Printer → Auto power-off**, choose another time or **Never
+switch off** and then **Save in the printer**. The value is stored in the printer. Brother does not document the
+command for this; it is the one Brother's own settings tool sends. Tested on a QL-700.
 
-The printer switches itself off after an hour without a job (factory setting) and then stays invisible until someone
-presses its power button. Change that under **Settings → Printer → Auto power-off** in the editor; the setting is
-stored in the printer.
+![Printer settings with the auto power-off time](https://raw.githubusercontent.com/Z30-Z30/labelwerk/main/docs/screenshots/printer-settings.png)
 
-In both cases the editor cannot see which roll is in the printer: the label selected in the editor has to match the
-roll, otherwise the printer refuses the job (red light).
+## On a phone
+
+The editor works in the Home Assistant app: tools, layers, properties and label settings open as panels from the bar
+at the bottom, two fingers zoom and move the view, and the settings are behind the gear at the top right.
+
+| Editor | Properties |
+|---|---|
+| ![Editor on a phone](https://raw.githubusercontent.com/Z30-Z30/labelwerk/main/docs/screenshots/phone-editor.png) | ![Properties panel on a phone](https://raw.githubusercontent.com/Z30-Z30/labelwerk/main/docs/screenshots/phone-properties.png) |
 
 ## Options
 
@@ -46,14 +77,27 @@ roll, otherwise the printer refuses the job (red light).
 Labels you make are saved automatically, in the browser or app you use, on that device. They are not part of Home
 Assistant backups and do not follow you to another device.
 
+## When something does not work
+
+- **The printer's light blinks red, nothing comes out:** the label selected in the editor does not match the roll, the
+  roll is empty or the cover is open. Select the right roll, press the feed button once and print again.
+- **"No printer was found on the server":** the printer is off (see above) or not plugged into the machine the print jobs
+  go to. With a print server set, look at that machine.
+- **Printing fails with a print server set:** check the address (with `http://` and the port) and restart the app
+  after changing it.
+- **The app looks old after an update:** close the Home Assistant app completely and open it again.
+
 ## Limits
 
 - The camera scanner depends on what your browser or the Home Assistant app allows inside an embedded page. Where the
   camera is not available, the scanner reads a photo of the code instead.
 - Printing straight from the browser over USB (WebUSB) does not work inside Home Assistant; print through the server as
   described above.
+- Developed and tested with a QL-700. Other QL models can be selected but have not been tested.
 
 ## Language
 
 The editor speaks German, English, French, Italian, Spanish, Portuguese, Dutch and Japanese. It starts in your
 browser's language; change it under **Settings → General**.
+
+Source, issues and the Docker and Unraid variants: https://github.com/Z30-Z30/labelwerk
