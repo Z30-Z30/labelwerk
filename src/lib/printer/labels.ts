@@ -82,9 +82,9 @@ export const LABEL_SIZES: LabelSize[] = [
   { id: 'dk-11202', name: 'DK-11202', widthMm: 62,  heightMm: 100, widthPx: mmToPx(62),  heightPx: mmToPx(100), description: 'Versand-Etiketten 62x100mm' },
   { id: 'dk-11203', name: 'DK-11203', widthMm: 17,  heightMm: 87,  widthPx: mmToPx(17),  heightPx: mmToPx(87),  description: 'Ordner-Etiketten 17x87mm' },
   { id: 'dk-11204', name: 'DK-11204', widthMm: 17,  heightMm: 54,  widthPx: mmToPx(17),  heightPx: mmToPx(54),  description: 'Mehrzweck-Etiketten 17x54mm' },
-  { id: 'dk-11207', name: 'DK-11207', widthMm: 29,  heightMm: 62,  widthPx: mmToPx(29),  heightPx: mmToPx(62),  description: 'CD/DVD-Etiketten 58mm (rund)' },
+  { id: 'dk-11207', name: 'DK-11207', widthMm: 58,  heightMm: 58,  widthPx: mmToPx(58),  heightPx: mmToPx(58),  description: 'CD/DVD-Etiketten 58mm (rund)' },
   { id: 'dk-11208', name: 'DK-11208', widthMm: 38,  heightMm: 90,  widthPx: mmToPx(38),  heightPx: mmToPx(90),  description: 'Adress-Etiketten 38x90mm (gross)' },
-  { id: 'dk-11209', name: 'DK-11209', widthMm: 29,  heightMm: 62,  widthPx: mmToPx(29),  heightPx: mmToPx(62),  description: 'Adress-Etiketten 29x62mm (klein)' },
+  { id: 'dk-11209', name: 'DK-11209', widthMm: 62,  heightMm: 29,  widthPx: mmToPx(62),  heightPx: mmToPx(29),  description: 'Adress-Etiketten 62x29mm (klein)' },
   { id: 'dk-11218', name: 'DK-11218', widthMm: 24,  heightMm: 24,  widthPx: mmToPx(24),  heightPx: mmToPx(24),  description: 'Runde Etiketten 24mm' },
   { id: 'dk-11219', name: 'DK-11219', widthMm: 12,  heightMm: 12,  widthPx: mmToPx(12),  heightPx: mmToPx(12),  description: 'Runde Etiketten 12mm' },
   { id: 'dk-11220', name: 'DK-11220', widthMm: 39,  heightMm: 48,  widthPx: mmToPx(39),  heightPx: mmToPx(48),  description: 'Mehrzweck-Etiketten 39x48mm' },
@@ -109,16 +109,144 @@ export const CUSTOM_LABEL_LIMITS = {
   maxLengthMm: 1000,
 }
 
-// ── Printer-specific dot widths (for raster alignment) ──
-export const PRINT_WIDTH_DOTS: Record<number, number> = {
-  12: 142, 17: 201, 23: 272, 24: 284,
-  29: 342, 38: 449, 39: 461, 50: 590,
-  52: 614, 54: 636, 58: 688, 60: 708,
-  62: 732, 102: 1200, 103: 1224, 104: 1224,
+/** A label with freely chosen dimensions (cut from an endless roll). */
+export function createCustomLabel(widthMm: number, lengthMm: number | null): LabelSize {
+  return {
+    id: `custom-${widthMm}x${lengthMm ?? 'endlos'}`,
+    name: 'Eigenes Format',
+    widthMm,
+    heightMm: lengthMm,
+    widthPx: mmToPx(widthMm),
+    heightPx: mmToPx(lengthMm ?? 80),
+    description: `${widthMm}mm${lengthMm ? ` x ${lengthMm}mm` : ' endlos'} (benutzerdefiniert)`,
+  }
 }
 
-export function getPrintWidthDots(widthMm: number): number {
-  return PRINT_WIDTH_DOTS[widthMm] ?? mmToPx(widthMm)
+/** Find a label by its id — catalogue labels as well as custom sizes ("custom-62x50", "custom-62xendlos"). */
+export function resolveLabelSize(id: string): LabelSize | undefined {
+  const known = LABEL_SIZES.find(l => l.id === id)
+  if (known) return known
+  const custom = /^custom-(\d+(?:\.\d+)?)x(endlos|\d+(?:\.\d+)?)$/.exec(id)
+  if (!custom) return undefined
+  return createCustomLabel(Number(custom[1]), custom[2] === 'endlos' ? null : Number(custom[2]))
+}
+
+// ── Print geometry ──
+// From Brother's "Raster Command Reference QL-500/550/560/570/580N/650TD/700"
+// (sections 3.2.2 and 3.2.5), 300 dpi, 720-pin print head.
+
+/** Pins of the 720-pin head: [tape width, print area width, pins for right margin] */
+type WidthGeometry = readonly [tapeDots: number, areaDots: number, rightMarginPins: number]
+
+const CONTINUOUS_GEOMETRY: Record<number, WidthGeometry> = {
+  12: [142, 106, 29],
+  29: [342, 306, 6],
+  38: [449, 413, 12],
+  50: [590, 554, 12],
+  54: [636, 590, 0],
+  62: [732, 696, 12],
+}
+
+/** Die-cut labels, keyed "width x length" in mm: width geometry plus [label length, print area length] in dots */
+const DIE_CUT_GEOMETRY: Record<string, readonly [...WidthGeometry, lengthDots: number, areaLengthDots: number]> = {
+  '17x54': [201, 165, 0, 636, 566],
+  '17x87': [201, 165, 0, 1026, 956],
+  '23x23': [272, 236, 42, 272, 202],
+  '29x90': [342, 306, 6, 1061, 991],
+  '38x90': [449, 413, 12, 1061, 991],
+  '39x48': [461, 425, 6, 565, 495],
+  '52x29': [614, 578, 0, 341, 271],
+  '62x29': [732, 696, 12, 341, 271],
+  '62x100': [732, 696, 12, 1179, 1109],
+  '12x12': [142, 94, 113, 142, 94],
+  '24x24': [284, 236, 42, 284, 236],
+  '58x58': [688, 618, 51, 688, 618],
+}
+
+const HEAD_PINS = 720
+const MIN_RASTER_LINES = 150 // 12.7 mm, shortest label the QL-570/580N/700 accept
+const CONTINUOUS_FEED_MARGIN = 35 // 3 mm, the minimum the printer allows
+
+/**
+ * A custom size is cut from an endless roll, so the printer has to be told
+ * "continuous tape" — only Brother's pre-cut DK labels are die-cut media.
+ */
+export function isDieCutLabel(label: LabelSize): boolean {
+  return label.heightMm !== null && !label.id.startsWith('custom-')
+}
+
+export interface PrintGeometry {
+  dieCut: boolean
+  /** Width of the roll in dots; the editor canvas spans this whole width */
+  tapeDots: number
+  /** First raster bit of the print area (raster lines start at the right margin) */
+  firstPin: number
+  /** Number of printable pins */
+  areaPins: number
+  /** Distance from the tape edge to the print area, in dots */
+  widthOffsetDots: number
+  /** Length of the label as designed in the editor, in dots */
+  labelLengthDots: number
+  /** Unprintable strip at the start of a die-cut label, in dots */
+  lengthOffsetDots: number
+  /** Number of raster lines to send */
+  rasterLines: number
+  /** Feed margin for the "set margin" command */
+  feedMarginDots: number
+}
+
+export function getPrintGeometry(label: LabelSize, lengthMm: number): PrintGeometry {
+  const dieCut = isDieCutLabel(label)
+  const known = dieCut ? DIE_CUT_GEOMETRY[`${label.widthMm}x${label.heightMm}`] : undefined
+  const [tapeDots, areaDots, rightMarginPins] = known
+    ?? CONTINUOUS_GEOMETRY[label.widthMm]
+    ?? [mmToPx(label.widthMm), Math.max(8, mmToPx(label.widthMm) - 36), 12]
+  const areaPins = Math.min(areaDots, HEAD_PINS - rightMarginPins)
+  const widthOffsetDots = Math.round((tapeDots - areaDots) / 2)
+
+  if (dieCut) {
+    // The printer keeps a fixed strip free at both ends of a die-cut label;
+    // only the print area in between is sent.
+    const labelLengthDots = known ? known[3] : mmToPx(lengthMm)
+    const rasterLines = known ? known[4] : Math.max(1, labelLengthDots - 70)
+    return {
+      dieCut, tapeDots, firstPin: rightMarginPins, areaPins, widthOffsetDots,
+      labelLengthDots,
+      lengthOffsetDots: Math.round((labelLengthDots - rasterLines) / 2),
+      rasterLines,
+      // Brother: margin 0 for die-cut labels, except 35 dots for the 12 mm round label
+      feedMarginDots: label.widthMm === 12 && label.heightMm === 12 ? CONTINUOUS_FEED_MARGIN : 0,
+    }
+  }
+
+  const labelLengthDots = mmToPx(lengthMm)
+  return {
+    dieCut, tapeDots, firstPin: rightMarginPins, areaPins, widthOffsetDots,
+    labelLengthDots,
+    lengthOffsetDots: 0,
+    rasterLines: Math.max(MIN_RASTER_LINES, labelLengthDots),
+    feedMarginDots: CONTINUOUS_FEED_MARGIN,
+  }
+}
+
+/** What the printer reports about the loaded roll */
+export interface LoadedMedia {
+  widthMm: number
+  lengthMm: number // 0 for continuous tape
+  type: 'die-cut' | 'continuous' | 'unknown'
+}
+
+/** Does the selected label fit the roll in the printer? The printer refuses the job if not. */
+export function labelMatchesMedia(label: LabelSize, media: LoadedMedia): boolean {
+  if (media.type === 'unknown') return false
+  if (label.widthMm !== media.widthMm) return false
+  if (!isDieCutLabel(label)) return media.type === 'continuous'
+  return media.type === 'die-cut' && label.heightMm === media.lengthMm
+}
+
+/** The catalogue label that corresponds to the loaded roll, if there is one */
+export function findLabelForMedia(media: LoadedMedia): LabelSize | undefined {
+  return LABEL_SIZES.find(label => labelMatchesMedia(label, media))
 }
 
 // Filter labels compatible with a printer

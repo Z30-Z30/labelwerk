@@ -26,3 +26,9 @@ dist-ssr
 
 # Persönliche Claude-Einstellungen
 .claude/settings.local.json
+
+# Zugangsdaten für den Container (Home-Assistant-Token)
+.env
+
+# Local test build of the Home Assistant app (ha-app/make-local.sh)
+ha-app/local/

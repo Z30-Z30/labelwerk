@@ -59,7 +59,7 @@ export function systemPrint(
   printWindow.document.write(`<!DOCTYPE html>
 <html>
 <head>
-  <title>P-Touch Label</title>
+  <title>Labelwerk</title>
   <style>
     @page {
       size: ${pageWidthMm}mm ${pageHeightMm}mm;

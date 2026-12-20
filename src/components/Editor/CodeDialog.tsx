@@ -10,7 +10,7 @@ import {
 } from '../../lib/codeStore'
 import { useTranslation } from '../../hooks/useTranslation'
 
-// The camera scanner (html5-qrcode) is only loaded when it is actually used
+// The camera scanner (Tapirscan, WebAssembly) is only loaded when it is actually used
 const CodeScanner = lazy(() => import('./CodeScanner').then(m => ({ default: m.CodeScanner })))
 
 export interface CodeConfig {
@@ -513,7 +513,7 @@ export function CodeDialog({ open, onClose, onInsert, editInfo }: Props) {
                     const url = URL.createObjectURL(blob)
                     const a = document.createElement('a')
                     a.href = url
-                    a.download = `ptouch-codes-${new Date().toISOString().slice(0, 10)}.json`
+                    a.download = `labelwerk-codes-${new Date().toISOString().slice(0, 10)}.json`
                     a.click()
                     URL.revokeObjectURL(url)
                   }}

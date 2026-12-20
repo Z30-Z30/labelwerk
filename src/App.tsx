@@ -1,15 +1,23 @@
 import { useState, useCallback, useEffect, useRef, lazy, Suspense } from 'react'
 import * as fabric from 'fabric'
-import { Printer, LayoutTemplate, Save, Moon, Sun, Settings, Layers, SlidersHorizontal, Wrench, Tag, X as XIcon } from 'lucide-react'
+import { Printer, LayoutTemplate, Save, Moon, Sun, Settings, Layers, SlidersHorizontal, Wrench, Tag, Type, QrCode, X as XIcon } from 'lucide-react'
 import { loadSettings, type AppSettings } from './lib/settings'
 import { useDarkMode } from './hooks/useDarkMode'
-import type { LabelSize, Template } from './types'
-import { DEFAULT_LABEL_SIZE, LABEL_SIZES, DEFAULT_PRINTER, DISPLAY_SCALE, type PrinterModel } from './lib/printer/labels'
+import type { LabelSize, Project, Template } from './types'
+import {
+  DEFAULT_LABEL_SIZE, DEFAULT_PRINTER, DISPLAY_SCALE,
+  labelMatchesMedia, findLabelForMedia, resolveLabelSize, type PrinterModel, type LoadedMedia,
+} from './lib/printer/labels'
+import { describeMedia, isNoMedia } from './lib/printer/describeMedia'
 import { saveTemplate, generateId } from './lib/templates/store'
+import { buildTemplateContent } from './lib/templates/apply'
 import { usePrinter } from './hooks/usePrinter'
 import { useHistory } from './hooks/useHistory'
+import { useProjects } from './hooks/useProjects'
+import { useToasts } from './hooks/useToasts'
+import { useCanvasRefresh, OBJECT_LIST_EVENTS } from './hooks/useCanvasRefresh'
 import { logger } from './lib/logger'
-import { createCodeImage } from './lib/canvas/objects'
+import { createCodeImage, placeNewObject, addTextbox } from './lib/canvas/objects'
 import { useTranslation } from './hooks/useTranslation'
 import { LabelCanvas } from './components/Editor/LabelCanvas'
 import { Toolbar } from './components/Editor/Toolbar'
@@ -18,6 +26,9 @@ import { LayerPanel } from './components/Editor/LayerPanel'
 import { MobileLayerList } from './components/Editor/MobileLayerList'
 import { LabelSizeSelector } from './components/Editor/LabelSizeSelector'
 import { PrinterStatus } from './components/Printer/PrinterStatus'
+import { ToastStack } from './components/ui/Toasts'
+import { SaveTemplateDialog } from './components/Templates/SaveTemplateDialog'
+import { ProjectTabs } from './components/Projects/ProjectTabs'
 import type { CodeEditInfo, CodeConfig } from './components/Editor/CodeDialog'
 
 // Dialogs are loaded on demand — they (and the barcode / scanner libraries
@@ -25,12 +36,16 @@ import type { CodeEditInfo, CodeConfig } from './components/Editor/CodeDialog'
 const CodeDialog = lazy(() => import('./components/Editor/CodeDialog').then(m => ({ default: m.CodeDialog })))
 const PrintDialog = lazy(() => import('./components/Printer/PrintDialog').then(m => ({ default: m.PrintDialog })))
 const SettingsDialog = lazy(() => import('./components/SettingsDialog').then(m => ({ default: m.SettingsDialog })))
+const ProjectBrowser = lazy(() => import('./components/Projects/ProjectBrowser').then(m => ({ default: m.ProjectBrowser })))
+const DeviceLabelDialog = lazy(() => import('./components/HomeAssistant/DeviceLabelDialog').then(m => ({ default: m.DeviceLabelDialog })))
 const TemplateGallery = lazy(() => import('./components/Templates/TemplateGallery').then(m => ({ default: m.TemplateGallery })))
 
 type PrintMode = 'webusb' | 'system' | 'network'
 type MobilePanel = 'none' | 'tools' | 'layers' | 'properties' | 'label'
 
 const PASTE_OFFSET = 15
+
+const quickStartBtn = 'flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-300 bg-white text-sm font-medium text-gray-700 shadow-sm hover:border-blue-300 hover:text-blue-700 hover:bg-blue-50'
 
 function isTypingTarget(target: EventTarget | null): boolean {
   const tag = (target as HTMLElement | null)?.tagName
@@ -49,10 +64,22 @@ export default function App() {
     const stored = localStorage.getItem('ptouch-print-mode')
     if (stored === 'system') return 'system'
     if (stored === 'network') return 'network'
+    // Inside Home Assistant the page may not use USB itself: print through the server
+    if (window.location.pathname.includes('/api/hassio_ingress/')) return 'network'
     // Default to system if WebUSB is not supported
     if (typeof navigator !== 'undefined' && !('usb' in navigator)) return 'system'
     return 'webusb'
   })
+  // Nothing chosen yet: if the server the app came from has a printer, print through it
+  useEffect(() => {
+    if (localStorage.getItem('ptouch-print-mode')) return
+    let cancelled = false
+    fetch('status', { signal: AbortSignal.timeout(5000) })
+      .then(response => (response.ok && response.headers.get('content-type')?.includes('json') ? response.json() : null))
+      .then((status: { connected?: boolean } | null) => { if (!cancelled && status?.connected) setPrintMode('network') })
+      .catch(() => { /* no server behind the app */ })
+    return () => { cancelled = true }
+  }, [])
   const [showSettings, setShowSettings] = useState(false)
   const [appSettings, setAppSettings] = useState<AppSettings>(loadSettings)
   const [selectedObject, setSelectedObject] = useState<fabric.FabricObject | null>(null)
@@ -66,8 +93,32 @@ export default function App() {
   const editingObjectRef = useRef<fabric.FabricObject | null>(null)
   const [mobilePanel, setMobilePanel] = useState<MobilePanel>('none')
 
-  const printer = usePrinter(setPrinterModel)
-  const { undo, redo } = useHistory(canvas)
+  const [showSaveTemplate, setShowSaveTemplate] = useState(false)
+  const [showProjects, setShowProjects] = useState(false)
+  const [showHomeAssistant, setShowHomeAssistant] = useState(false)
+  const [projectsRevision, setProjectsRevision] = useState(0)
+  const { toasts, show: showToast, dismiss: dismissToast } = useToasts()
+
+  const { undo, redo, canUndo, canRedo, openDocument, forgetDocument } = useHistory(canvas)
+
+  // Put a saved label on the canvas: its label size, its content, its background
+  const showProject = useCallback(async (project: Project) => {
+    if (!canvas) return
+    const content = JSON.parse(project.canvasJSON) as Record<string, unknown>
+    const background = typeof content.background === 'string' && content.background ? content.background : '#ffffff'
+    content.background = background
+    canvas.discardActiveObject()
+    setLabelSize(resolveLabelSize(project.labelSizeId) ?? DEFAULT_LABEL_SIZE)
+    setCanvasBgColor(background)
+    await canvas.loadFromJSON(content)
+    canvas.renderAll()
+  }, [canvas])
+
+  const projects = useProjects({ canvas, labelSize, showProject, openDocument, forgetDocument })
+  const touchProject = projects.touch
+  // Re-render when elements are added or removed (empty-label hint)
+  useCanvasRefresh(canvas, OBJECT_LIST_EVENTS)
+  const labelIsEmpty = !canvas || canvas.getObjects().every(o => o._tempDot)
 
   // Clipboard ref for copy/paste
   const clipboardRef = useRef<fabric.FabricObject | null>(null)
@@ -283,7 +334,32 @@ export default function App() {
     }
     logger.info('canvas', `Etikettgrösse geändert: ${size.name} (${size.widthMm}x${size.heightMm ?? 'endlos'}mm)`)
     setLabelSize(size)
-  }, [canvas])
+    touchProject()
+  }, [canvas, touchProject])
+
+  // The printer told us which roll it has loaded (after connecting, or when it was swapped)
+  const handleMediaChanged = (media: LoadedMedia) => {
+    if (isNoMedia(media) || labelMatchesMedia(labelSize, media)) return
+    const match = findLabelForMedia(media)
+    if (!match) return
+    const rollText = describeMedia(media, t)
+    if (labelIsEmpty) {
+      // Nothing designed yet: simply work on what can actually be printed
+      handleLabelSizeChange(match)
+      showToast(t('toast.rollAdopted', { label: `${match.name} (${rollText})` }), { tone: 'success' })
+    } else {
+      showToast(t('toast.rollDiffers', { media: rollText }), {
+        tone: 'warning',
+        action: { label: t('label.useLoadedRoll'), onClick: () => handleLabelSizeChange(match) },
+      })
+    }
+  }
+
+  const printer = usePrinter({ onPrinterDetected: setPrinterModel, onMediaChanged: handleMediaChanged })
+  const printerMediaText = printer.media
+    ? (isNoMedia(printer.media) ? t('label.noRoll') : describeMedia(printer.media, t))
+    : undefined
+  const connectPrinter = () => { void printer.connect() }
 
   const handleBgColorChange = useCallback((color: string) => {
     setCanvasBgColor(color)
@@ -291,13 +367,19 @@ export default function App() {
       canvas.set({ backgroundColor: color })
       canvas.renderAll()
     }
-  }, [canvas])
+    touchProject()
+  }, [canvas, touchProject])
 
-  const handleSaveTemplate = () => {
+  const openSaveTemplate = () => {
+    if (labelIsEmpty) {
+      showToast(t('templates.emptyCanvas'), { tone: 'info' })
+      return
+    }
+    setShowSaveTemplate(true)
+  }
+
+  const handleSaveTemplate = (name: string) => {
     if (!canvas) return
-    const name = prompt(t('templates.saveName'))
-    if (!name) return
-
     const template: Template = {
       id: generateId(),
       name,
@@ -308,23 +390,57 @@ export default function App() {
     }
     saveTemplate(template)
     logger.info('template', `Vorlage gespeichert: "${name}"`, { id: template.id, labelSizeId: labelSize.id })
-    alert(t('templates.saved'))
+    setShowSaveTemplate(false)
+    showToast(t('toast.templateSaved', { name }), { tone: 'success' })
   }
 
   const handleLoadTemplate = async (template: Template) => {
     if (!canvas) return
-
-    const size = LABEL_SIZES.find(s => s.id === template.labelSizeId)
-    if (size) setLabelSize(size)
-
+    setShowTemplates(false)
     try {
-      await canvas.loadFromJSON(JSON.parse(template.canvasJSON))
-      canvas.renderAll()
+      const content = await buildTemplateContent(template)
+      if (labelIsEmpty) {
+        // Nothing to lose: the template goes onto the label that is open
+        const size = resolveLabelSize(template.labelSizeId)
+        if (size) setLabelSize(size)
+        await canvas.loadFromJSON(content)
+        canvas.renderAll()
+        setCanvasBgColor(typeof content.background === 'string' ? content.background : '#ffffff')
+        showToast(t('toast.templateLoaded', { name: template.name }), { tone: 'success' })
+      } else {
+        // The label in work stays as it is; the template gets its own tab
+        await projects.newProject({ labelSizeId: template.labelSizeId, canvasJSON: JSON.stringify(content) })
+        showToast(t('toast.templateOpenedInTab', { name: template.name }), { tone: 'success' })
+      }
+      logger.info('template', `Vorlage geladen: "${template.name}"`, { id: template.id, labelSizeId: template.labelSizeId })
     } catch (err) {
       logger.error('template', 'Vorlage konnte nicht geladen werden', err)
+      showToast(t('toast.templateFailed'), { tone: 'warning' })
     }
+  }
 
-    setShowTemplates(false)
+  const handlePrinted = (copies: number) => {
+    void projects.markPrinted(copies)
+    showToast(copies === 1 ? t('toast.printedOne') : t('toast.printedMany', { count: copies }), { tone: 'success' })
+  }
+
+  const handleCloseTab = async (id: string) => {
+    const closed = await projects.closeTab(id)
+    if (!closed) return
+    showToast(t('toast.projectClosed', { name: closed.name }), {
+      tone: 'info',
+      action: { label: t('toast.reopen'), onClick: () => { void projects.openProject(closed) } },
+    })
+  }
+
+  const handleDeleteProject = async (project: Project) => {
+    const deleted = await projects.removeProject(project.id)
+    if (!deleted) return
+    logger.info('app', `Etikett gelöscht: "${deleted.name}"`, { id: deleted.id })
+    showToast(t('toast.projectDeleted', { name: deleted.name }), {
+      tone: 'info',
+      action: { label: t('toast.undo'), onClick: () => { void projects.restoreProject(deleted).then(() => setProjectsRevision(n => n + 1)) } },
+    })
   }
 
   const handleInsertCode = useCallback(async (config: CodeConfig, mode: 'replace' | 'new' = 'new') => {
@@ -342,7 +458,7 @@ export default function App() {
         img.setPositionByOrigin(editObj.getCenterPoint(), 'center', 'center')
         canvas.remove(editObj)
       } else {
-        canvas.centerObject(img)
+        placeNewObject(canvas, img)
       }
       canvas.add(img)
       img.setCoords()
@@ -373,28 +489,43 @@ export default function App() {
       {/* ═══ DESKTOP HEADER (hidden on mobile) ═══ */}
       <header className="hidden lg:flex items-center justify-between px-4 py-2 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 shadow-sm">
         <div className="flex items-center gap-3">
-          <h1 className="text-lg font-bold text-blue-600 dark:text-blue-400 m-0">P-Touch Editor</h1>
+          <h1 className="text-lg font-bold text-blue-600 dark:text-blue-400 m-0">Labelwerk</h1>
           <PrinterStatus
             connected={printer.connected}
             status={printer.status}
+            error={printer.error}
             detectedModel={printer.detectedModel?.name}
+            mediaText={printerMediaText}
             printMode={printMode}
-            onClick={() => setShowSettings(true)}
+            onConnect={printer.isSupported ? connectPrinter : undefined}
+            onOpenSettings={() => setShowSettings(true)}
           />
         </div>
         <div className="flex items-center gap-2">
-          <button onClick={() => setShowSettings(true)} className="p-2 rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700" title={t('app.settings')}><Settings size={16} /></button>
+          <button onClick={() => setShowSettings(true)} className="p-2 rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700" title={t('app.settings')} aria-label={t('app.settings')}><Settings size={16} /></button>
           <button onClick={toggleDark} className="p-2 rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700" title={dark ? t('app.lightMode') : t('app.darkMode')}>{dark ? <Sun size={16} /> : <Moon size={16} />}</button>
           <button onClick={() => setShowTemplates(true)} className="flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700"><LayoutTemplate size={16} /> {t('app.templates')}</button>
-          <button onClick={handleSaveTemplate} className="flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700"><Save size={16} /> {t('app.save')}</button>
+          <button onClick={openSaveTemplate} title={t('app.saveAsTemplate')} className="flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700"><Save size={16} /> {t('app.saveTemplateShort')}</button>
           <button onClick={() => setShowPrint(true)} className="flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-lg bg-blue-600 text-white hover:bg-blue-700"><Printer size={16} /> {t('app.print')}</button>
         </div>
       </header>
 
+      {/* ═══ Open labels as tabs ═══ */}
+      <ProjectTabs
+        tabs={projects.tabs}
+        activeId={projects.activeId}
+        unsaved={projects.unsaved}
+        onSelect={id => { void projects.selectTab(id) }}
+        onClose={id => { void handleCloseTab(id) }}
+        onNew={() => { void projects.newProject() }}
+        onRename={(id, name) => { void projects.renameProject(id, name) }}
+        onOpenBrowser={() => setShowProjects(true)}
+      />
+
       {/* ═══ DESKTOP-ONLY: Label selector + Toolbar ═══ */}
       <div className="hidden lg:block">
-        <LabelSizeSelector selected={labelSize} onChange={handleLabelSizeChange} printer={printerModel} onPrinterChange={setPrinterModel} bgColor={canvasBgColor} onBgColorChange={handleBgColorChange} />
-        <Toolbar canvas={canvas} onUndo={undo} onRedo={redo} onOpenCodeDialog={openNewCodeDialog} onInsertCode={handleInsertCode} />
+        <LabelSizeSelector selected={labelSize} onChange={handleLabelSizeChange} printer={printerModel} onPrinterChange={setPrinterModel} bgColor={canvasBgColor} onBgColorChange={handleBgColorChange} media={printMode === 'webusb' ? printer.media : null} printerDetected={printMode === 'webusb' && printer.detectedModel !== null} />
+        <Toolbar canvas={canvas} onUndo={undo} onRedo={redo} canUndo={canUndo} canRedo={canRedo} onOpenCodeDialog={openNewCodeDialog} onInsertCode={handleInsertCode} />
       </div>
 
       {/* ═══ MAIN CONTENT ═══ */}
@@ -406,6 +537,17 @@ export default function App() {
           onCanvasReady={handleCanvasReady}
           onSelectionChange={setSelectedObject}
           onLengthChange={setCurrentLengthMm}
+          emptyState={labelIsEmpty && canvas ? (
+            <div className="mt-3 flex flex-col items-center gap-1.5 text-center">
+              <p className="text-sm font-medium text-gray-700 m-0">{t('empty.title')}</p>
+              <p className="text-xs text-gray-500 m-0">{t('empty.hint')}</p>
+              <div className="flex flex-wrap justify-center gap-2 mt-2">
+                <button onClick={() => addTextbox(canvas)} className={quickStartBtn}><Type size={15} /> {t('tool.text')}</button>
+                <button onClick={openNewCodeDialog} className={quickStartBtn}><QrCode size={15} /> {t('empty.code')}</button>
+                <button onClick={() => setShowTemplates(true)} className={quickStartBtn}><LayoutTemplate size={15} /> {t('empty.template')}</button>
+              </div>
+            </div>
+          ) : undefined}
         />
         <PropertiesPanel canvas={canvas} selectedObject={selectedObject} />
       </div>
@@ -418,10 +560,10 @@ export default function App() {
             {/* Panel header with close */}
             <div className="flex items-center justify-between px-3 py-2 border-b border-gray-100 dark:border-gray-700 sticky top-0 bg-white dark:bg-gray-800 z-10">
               <span className="text-xs font-bold text-gray-500 uppercase">
-                {mobilePanel === 'tools' && 'Werkzeuge'}
+                {mobilePanel === 'tools' && t('app.tools')}
                 {mobilePanel === 'layers' && t('layers.title')}
                 {mobilePanel === 'properties' && t('props.title')}
-                {mobilePanel === 'label' && t('label.label')}
+                {mobilePanel === 'label' && t('label.label').replace(':', '')}
               </span>
               <button onClick={() => setMobilePanel('none')} className="p-1 rounded hover:bg-gray-100 dark:hover:bg-gray-700">
                 <XIcon size={16} />
@@ -431,7 +573,7 @@ export default function App() {
             {/* Tools panel */}
             {mobilePanel === 'tools' && (
               <div className="p-2">
-                <Toolbar canvas={canvas} onUndo={undo} onRedo={redo} onOpenCodeDialog={openNewCodeDialog} onInsertCode={handleInsertCode} />
+                <Toolbar canvas={canvas} onUndo={undo} onRedo={redo} canUndo={canUndo} canRedo={canRedo} onOpenCodeDialog={openNewCodeDialog} onInsertCode={handleInsertCode} onToolUsed={() => setMobilePanel('none')} />
               </div>
             )}
 
@@ -451,8 +593,17 @@ export default function App() {
 
             {/* Label settings panel */}
             {mobilePanel === 'label' && (
+              <div className="space-y-2">
               <div className="[&>*]:!flex [&>*]:!flex-wrap">
-                <LabelSizeSelector selected={labelSize} onChange={handleLabelSizeChange} printer={printerModel} onPrinterChange={setPrinterModel} bgColor={canvasBgColor} onBgColorChange={handleBgColorChange} />
+                <LabelSizeSelector selected={labelSize} onChange={handleLabelSizeChange} printer={printerModel} onPrinterChange={setPrinterModel} bgColor={canvasBgColor} onBgColorChange={handleBgColorChange} media={printMode === 'webusb' ? printer.media : null} printerDetected={printMode === 'webusb' && printer.detectedModel !== null} />
+              </div>
+              {/* The header with this button is hidden on small screens */}
+              <button
+                onClick={() => { setMobilePanel('none'); setShowTemplates(true) }}
+                className="w-full flex items-center justify-center gap-1.5 px-3 py-2 text-sm font-medium rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700"
+              >
+                <LayoutTemplate size={16} /> {t('app.templates')}
+              </button>
               </div>
             )}
           </div>
@@ -460,10 +611,10 @@ export default function App() {
 
         {/* Bottom navigation bar */}
         <div className="flex items-center border-t border-gray-300 dark:border-gray-600 safe-area-bottom" style={{ backgroundColor: dark ? '#1e293b' : '#ffffff' }}>
-          {mobileTab('tools', <Wrench size={18} />, 'Werkzeuge')}
+          {mobileTab('tools', <Wrench size={18} />, t('app.tools'))}
           {mobileTab('layers', <Layers size={18} />, t('layers.title'))}
           {mobileTab('properties', <SlidersHorizontal size={18} />, t('props.title'))}
-          {mobileTab('label', <Tag size={18} />, t('label.label'))}
+          {mobileTab('label', <Tag size={18} />, t('label.label').replace(':', ''))}
           <button onClick={() => setShowPrint(true)} className="flex-1 flex flex-col items-center gap-0.5 py-2 text-blue-500">
             <Printer size={18} />
             <span className="text-[10px] font-bold">{t('app.print')}</span>
@@ -481,6 +632,28 @@ export default function App() {
           <TemplateGallery
             onClose={() => setShowTemplates(false)}
             onLoadTemplate={handleLoadTemplate}
+            media={printMode === 'webusb' ? printer.media : null}
+            onOpenHomeAssistant={() => { setShowTemplates(false); setShowHomeAssistant(true) }}
+          />
+        )}
+        {showHomeAssistant && (
+          <DeviceLabelDialog
+            labelSize={labelSize}
+            onClose={() => setShowHomeAssistant(false)}
+            onCreate={template => { setShowHomeAssistant(false); void handleLoadTemplate(template) }}
+          />
+        )}
+        {showProjects && (
+          <ProjectBrowser
+            list={projects.listAll}
+            revision={projectsRevision}
+            openIds={projects.tabs.map(tab => tab.id)}
+            onOpen={project => { setShowProjects(false); void projects.openProject(project) }}
+            onNew={() => { setShowProjects(false); void projects.newProject() }}
+            onRename={projects.renameProject}
+            onDuplicate={project => { setShowProjects(false); void projects.duplicateProject(project) }}
+            onDelete={handleDeleteProject}
+            onClose={() => setShowProjects(false)}
           />
         )}
         {showPrint && (
@@ -490,12 +663,19 @@ export default function App() {
             labelSize={labelSize}
             currentLengthMm={currentLengthMm}
             connected={printer.connected}
-            device={printer.device}
+            connecting={printer.status === 'connecting'}
+            onConnect={connectPrinter}
+            onCheckStatus={printer.checkStatus}
             onPrint={printer.print}
+            onPrinted={handlePrinted}
             printMode={printMode}
             detectedModel={printer.detectedModel?.name}
             onOpenSettings={() => { setShowPrint(false); setShowSettings(true) }}
+            onSelectLabel={handleLabelSizeChange}
           />
+        )}
+        {showSaveTemplate && (
+          <SaveTemplateDialog onClose={() => setShowSaveTemplate(false)} onSave={handleSaveTemplate} />
         )}
         {codeDialogUsed && (
           <CodeDialog
@@ -524,6 +704,8 @@ export default function App() {
           />
         )}
       </Suspense>
+
+      <ToastStack toasts={toasts} onDismiss={dismissToast} />
     </div>
   )
 }

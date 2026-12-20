@@ -2,7 +2,7 @@ import type * as fabric from 'fabric'
 import { Eye, EyeOff, ChevronUp, ChevronDown, GripVertical, Lock, Unlock } from 'lucide-react'
 import { useTranslation } from '../../hooks/useTranslation'
 import { useCanvasRefresh, OBJECT_LIST_EVENTS } from '../../hooks/useCanvasRefresh'
-import { getObjectLabel, objectKey } from '../../lib/canvas/objects'
+import { getObjectLabel, isLockedObject, objectKey } from '../../lib/canvas/objects'
 
 interface Props {
   canvas: fabric.Canvas | null
@@ -48,7 +48,7 @@ export function LayerPanel({ canvas, selectedObject, onSelect }: Props) {
   }
 
   const toggleLock = (obj: fabric.FabricObject) => {
-    const lock = obj.lockMovementX !== true
+    const lock = !isLockedObject(obj)
     obj.set({
       lockMovementX: lock,
       lockMovementY: lock,
@@ -71,7 +71,7 @@ export function LayerPanel({ canvas, selectedObject, onSelect }: Props) {
         {objects.map(obj => {
           const isSelected = obj === selectedObject
           const isVisible = obj.visible !== false
-          const isLocked = obj.lockMovementX === true && obj.hasControls === false
+          const isLocked = isLockedObject(obj)
           return (
             <div
               key={objectKey(obj)}

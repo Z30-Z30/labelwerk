@@ -40,28 +40,96 @@ export async function sendData(device: USBDevice, data: Uint8Array): Promise<voi
   }
 }
 
-/**
- * Request status from the printer (32-byte response).
- * Send ESC i S first, then read the response.
- */
-export async function requestStatus(device: USBDevice): Promise<PrinterStatusInfo> {
-  const iface = device.configuration!.interfaces[0]
-  const alternate = iface.alternates[0]
+// ── Status ──
+// Status packets are always 32 bytes. The printer sends them as a reply to a
+// status request, and on its own when printing starts, finishes or fails.
+
+const STATUS_SIZE = 32
+const STATUS_REPLY = 0x00
+const STATUS_PRINT_DONE = 0x01
+const STATUS_ERROR = 0x02
+
+function endpoints(device: USBDevice) {
+  const alternate = device.configuration!.interfaces[0].alternates[0]
   const outEp = alternate.endpoints.find(e => e.direction === 'out')
   const inEp = alternate.endpoints.find(e => e.direction === 'in')
+  if (!outEp || !inEp) throw new Error('Endpoints nicht gefunden')
+  return { outEp, inEp }
+}
 
-  if (!outEp || !inEp) {
-    throw new Error('Endpoints nicht gefunden')
+// WebUSB cannot cancel a read. A read that timed out stays pending and would
+// swallow the next packet, so it is kept and handed to the next caller.
+const pendingReads = new WeakMap<USBDevice, Promise<Uint8Array>>()
+
+/** Next status packet, or null if the printer sends none within the timeout. */
+async function readStatusPacket(device: USBDevice, timeoutMs: number): Promise<Uint8Array | null> {
+  let read = pendingReads.get(device)
+  if (!read) {
+    const { inEp } = endpoints(device)
+    read = device.transferIn(inEp.endpointNumber, STATUS_SIZE).then(result => {
+      const view = result.data
+      return view ? new Uint8Array(view.buffer, view.byteOffset, view.byteLength) : new Uint8Array(0)
+    })
+    pendingReads.set(device, read)
+    // A failed read must not be handed to the next caller
+    read.catch(() => { if (pendingReads.get(device) === read) pendingReads.delete(device) })
   }
 
-  // Send status request command: ESC i S
-  await device.transferOut(outEp.endpointNumber, new Uint8Array([0x1b, 0x69, 0x53]))
+  let timer: number | undefined
+  const timeout = new Promise<null>(resolve => { timer = window.setTimeout(() => resolve(null), timeoutMs) })
+  try {
+    const packet = await Promise.race([read, timeout])
+    if (packet) pendingReads.delete(device)
+    return packet
+  } finally {
+    window.clearTimeout(timer)
+  }
+}
 
-  // Read 32-byte response
-  const result = await device.transferIn(inEp.endpointNumber, 32)
-  const data = new Uint8Array(result.data!.buffer)
+/**
+ * Ask the printer for its status (loaded roll, errors).
+ * Must not be called while a label is printing.
+ */
+export async function requestStatus(device: USBDevice): Promise<PrinterStatusInfo> {
+  const { outEp } = endpoints(device)
 
-  return parseStatus(data)
+  // 200 x "invalid command" + initialize clear whatever a failed or cut-off
+  // job left behind (otherwise the request below could be read as print
+  // data), then ESC i S asks for the status.
+  const request = new Uint8Array(200 + 5)
+  request.set([0x1b, 0x40, 0x1b, 0x69, 0x53], 200)
+  await device.transferOut(outEp.endpointNumber, request)
+
+  // Skip messages left over from an earlier job until the reply arrives
+  for (let i = 0; i < 8; i++) {
+    const packet = await readStatusPacket(device, 2000)
+    if (!packet) break
+    if (packet.length >= STATUS_SIZE && packet[18] === STATUS_REPLY) return parseStatus(packet)
+  }
+  throw new Error('Der Drucker antwortet nicht auf die Statusabfrage')
+}
+
+export type PrintResult =
+  | { outcome: 'done' }
+  | { outcome: 'error'; status: PrinterStatusInfo }
+  | { outcome: 'unknown' } // no confirmation within the timeout
+
+/**
+ * Wait until the printer reports that the label just sent is finished, or
+ * that it failed. Nothing may be sent to the printer in between.
+ */
+export async function waitForPrintResult(device: USBDevice, timeoutMs: number): Promise<PrintResult> {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    const remaining = deadline - Date.now()
+    if (remaining <= 0) return { outcome: 'unknown' }
+    const packet = await readStatusPacket(device, remaining)
+    if (!packet) return { outcome: 'unknown' }
+    if (packet.length < STATUS_SIZE) continue
+    if (packet[18] === STATUS_PRINT_DONE) return { outcome: 'done' }
+    if (packet[18] === STATUS_ERROR) return { outcome: 'error', status: parseStatus(packet) }
+    // anything else is a phase change or notification — keep waiting
+  }
 }
 
 export interface PrinterStatusInfo {
@@ -73,8 +141,27 @@ export interface PrinterStatusInfo {
   error2: number
   statusType: number
   hasError: boolean
+  /** The loaded roll is not the one the job was made for */
+  wrongMedia: boolean
   errorMessages: string[]
 }
+
+// Error bits as documented in Brother's Raster Command Reference, 4.2.1
+// (bit 0 of error information 2: see the print information command).
+const ERROR_1: [mask: number, message: string][] = [
+  [0x01, 'Keine Rolle eingelegt'],
+  [0x02, 'Rolle ist aufgebraucht'],
+  [0x04, 'Schneider blockiert'],
+  [0x10, 'Drucker ist belegt'],
+  [0x80, 'Lüfter defekt'],
+]
+const ERROR_2: [mask: number, message: string][] = [
+  [0x01, 'Falsche Rolle: die eingelegte Rolle passt nicht zum gewählten Etikett'],
+  [0x04, 'Übertragungsfehler'],
+  [0x10, 'Abdeckung offen'],
+  [0x40, 'Etikett kann nicht eingezogen werden'],
+  [0x80, 'Systemfehler'],
+]
 
 function parseStatus(data: Uint8Array): PrinterStatusInfo {
   const error1 = data[8] ?? 0
@@ -84,14 +171,14 @@ function parseStatus(data: Uint8Array): PrinterStatusInfo {
   const mediaLengthMm = data[17] ?? 0
   const statusType = data[18] ?? 0
 
-  const errors: string[] = []
-  if (error1 & 0x01) errors.push('Kein Medium eingelegt')
-  if (error1 & 0x02) errors.push('Ende des Mediums')
-  if (error1 & 0x04) errors.push('Schneider blockiert')
-  if (error2 & 0x04) errors.push('Uebertragungsfehler')
-  if (error2 & 0x10) errors.push('Abdeckung offen')
-  if (error2 & 0x40) errors.push('Einzugsfehler')
-  if (error2 & 0x80) errors.push('Systemfehler')
+  const errors = [
+    ...ERROR_1.filter(([mask]) => error1 & mask),
+    ...ERROR_2.filter(([mask]) => error2 & mask),
+  ].map(([, message]) => message)
+  const hasError = error1 !== 0 || error2 !== 0 || statusType === STATUS_ERROR
+  if (hasError && errors.length === 0) {
+    errors.push(`Unbekannter Druckerfehler (Code ${error1.toString(16)}/${error2.toString(16)})`)
+  }
 
   return {
     raw: data,
@@ -101,7 +188,8 @@ function parseStatus(data: Uint8Array): PrinterStatusInfo {
     error1,
     error2,
     statusType,
-    hasError: errors.length > 0,
+    hasError,
+    wrongMedia: (error2 & 0x01) !== 0,
     errorMessages: errors,
   }
 }

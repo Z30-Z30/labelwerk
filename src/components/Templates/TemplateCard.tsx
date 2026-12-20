@@ -1,45 +1,67 @@
-import { Trash2, FileEdit } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Trash2, CheckCircle2 } from 'lucide-react'
 import type { Template } from '../../types'
-import { LABEL_SIZES } from '../../lib/printer/labels'
+import { resolveLabelSize } from '../../lib/printer/labels'
+import { renderTemplatePreview } from '../../lib/templates/apply'
 import { useTranslation } from '../../hooks/useTranslation'
 
 interface Props {
   template: Template
   onLoad: (template: Template) => void
   onDelete?: (id: string) => void
-  isDefault?: boolean
+  /** The template's label is the roll that is in the printer */
+  matchesRoll?: boolean
 }
 
-export function TemplateCard({ template, onLoad, onDelete, isDefault }: Props) {
+/** One template: a picture of the label, its name and the label it is made for. Click to use it. */
+export function TemplateCard({ template, onLoad, onDelete, matchesRoll }: Props) {
   const { t } = useTranslation()
-  const size = LABEL_SIZES.find(s => s.id === template.labelSizeId)
+  const size = resolveLabelSize(template.labelSizeId)
+  const [preview, setPreview] = useState<{ key: string; url: string } | null>(null)
+  const previewKey = `${template.id}:${template.updatedAt}`
+
+  useEffect(() => {
+    let cancelled = false
+    renderTemplatePreview(template)
+      .then(url => { if (!cancelled) setPreview({ key: `${template.id}:${template.updatedAt}`, url }) })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [template])
+
+  const sizeText = size
+    ? `${size.widthMm} × ${size.heightMm ?? t('printDialog.continuous')}${size.heightMm ? ' mm' : ''}`
+    : ''
 
   return (
-    <div className="border border-gray-200 rounded-lg p-3 hover:border-blue-300 hover:shadow-sm transition-all bg-white">
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex-1 min-w-0">
-          <h4 className="font-medium text-gray-900 truncate">{template.name}</h4>
-          <p className="text-xs text-gray-500 mt-0.5">
-            {size?.name ?? 'Unbekannt'} — {size?.description ?? ''}
+    <div className="group relative border border-gray-200 rounded-lg bg-white hover:border-blue-300 hover:shadow-sm transition-all">
+      <button onClick={() => onLoad(template)} className="block w-full text-left rounded-lg" title={t('templates.load')}>
+        <div className="h-28 flex items-center justify-center rounded-t-lg bg-gray-100 dark:bg-gray-700 p-3">
+          {preview?.key === previewKey
+            ? <img src={preview.url} alt="" className="max-w-full max-h-full border border-gray-300 bg-white shadow-sm" />
+            : <div className="w-24 h-10 rounded bg-gray-200 animate-pulse" />}
+        </div>
+        <div className="px-3 py-2">
+          <h4 className="text-sm font-medium text-gray-900 truncate m-0">{template.name}</h4>
+          <p className="text-xs text-gray-500 mt-0.5 mb-0 flex items-center gap-1.5">
+            <span className="truncate">{size ? `${size.name} · ${sizeText}` : t('templates.unknownLabel')}</span>
+            {matchesRoll && (
+              <span className="shrink-0 flex items-center gap-0.5 text-green-700" title={t('label.rollMatches')}>
+                <CheckCircle2 size={12} />
+              </span>
+            )}
           </p>
         </div>
-      </div>
-      <div className="flex gap-2 mt-3">
+      </button>
+      {onDelete && (
         <button
-          onClick={() => onLoad(template)}
-          className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-md bg-blue-600 text-white hover:bg-blue-700 transition-colors"
+          onClick={() => onDelete(template.id)}
+          className="absolute top-1.5 right-1.5 p-1.5 rounded-md bg-white/90 border border-gray-200 text-gray-500 hover:text-red-600 hover:border-red-200 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
+          title={t('templates.delete')}
+          aria-label={t('templates.delete')}
         >
-          <FileEdit size={14} /> {t('templates.load')}
+          <Trash2 size={14} />
         </button>
-        {!isDefault && onDelete && (
-          <button
-            onClick={() => onDelete(template.id)}
-            className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-md border border-red-200 text-red-600 hover:bg-red-50 transition-colors"
-          >
-            <Trash2 size={14} /> {t('templates.delete')}
-          </button>
-        )}
-      </div>
+      )}
     </div>
   )
 }

@@ -1,0 +1,9 @@
+configuration:
+  print_server:
+    name: "Server di stampa"
+    description: "Indirizzo di un'altra installazione di questo editor a cui è collegata la stampante, ad esempio il container Docker su un NAS: http://192.168.1.20:8080. Lascia vuoto se la stampante è collegata direttamente al dispositivo Home Assistant."
+  direct_access:
+    name: "Accesso diretto senza login"
+    description: "Rispondi anche sulla porta impostata in «Rete». Su questo indirizzo non c'è alcun login: chiunque nella tua rete può aprire l'editor, leggere l'elenco dei dispositivi e stampare."
+network:
+  8080/tcp: "Interfaccia web (accesso diretto, senza login)"

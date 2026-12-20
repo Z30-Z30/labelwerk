@@ -2,7 +2,7 @@ import type * as fabric from 'fabric'
 import { Lock } from 'lucide-react'
 import { useTranslation } from '../../hooks/useTranslation'
 import { useCanvasRefresh, OBJECT_LIST_EVENTS } from '../../hooks/useCanvasRefresh'
-import { getObjectLabel, objectKey } from '../../lib/canvas/objects'
+import { getObjectLabel, isLockedObject, objectKey } from '../../lib/canvas/objects'
 
 interface Props {
   canvas: fabric.Canvas | null
@@ -23,7 +23,7 @@ export function MobileLayerList({ canvas, selectedObject, onSelect }: Props) {
     <div className="flex flex-wrap gap-1">
       {objects.map(obj => {
         const sel = obj === selectedObject
-        const locked = obj.lockMovementX === true && obj.hasControls === false
+        const locked = isLockedObject(obj)
         return (
           <button
             key={objectKey(obj)}

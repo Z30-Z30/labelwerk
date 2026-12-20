@@ -1,20 +1,28 @@
-import { Usb, Unplug, Loader2, Monitor, Globe } from 'lucide-react'
+import { Usb, Loader2, Monitor, Globe, AlertTriangle } from 'lucide-react'
 import { useTranslation } from '../../hooks/useTranslation'
 
 interface Props {
   connected: boolean
   status: string
+  error?: string
   detectedModel?: string
+  /** The roll in the printer, e.g. "62 mm endlos" */
+  mediaText?: string
   printMode: 'webusb' | 'system' | 'network'
-  onClick: () => void
+  /** Connect directly (WebUSB). Without it the chip opens the settings instead. */
+  onConnect?: () => void
+  onOpenSettings: () => void
 }
 
-export function PrinterStatus({ connected, status, detectedModel, printMode, onClick }: Props) {
+const chip = 'flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs transition-colors min-w-0'
+
+/** Shows the printer connection at a glance; one click connects. */
+export function PrinterStatus({ connected, status, error, detectedModel, mediaText, printMode, onConnect, onOpenSettings }: Props) {
   const { t } = useTranslation()
 
   if (status === 'connecting') {
     return (
-      <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 text-xs">
+      <div className={`${chip} bg-blue-50 text-blue-700`}>
         <Loader2 size={14} className="animate-spin" />
         <span>{t('printer.connecting')}</span>
       </div>
@@ -23,19 +31,18 @@ export function PrinterStatus({ connected, status, detectedModel, printMode, onC
 
   if (status === 'printing') {
     return (
-      <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-green-50 text-green-700 text-xs">
+      <div className={`${chip} bg-green-50 text-green-700`}>
         <Loader2 size={14} className="animate-spin" />
         <span>{t('printer.printing')}</span>
       </div>
     )
   }
 
-  // Clickable status indicator — opens settings
   if (printMode === 'system') {
     return (
       <button
-        onClick={onClick}
-        className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-gray-100 text-gray-700 text-xs hover:bg-gray-200 transition-colors dark:bg-gray-700 dark:text-gray-300"
+        onClick={onOpenSettings}
+        className={`${chip} bg-gray-100 text-gray-700 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-300`}
         title={t('printer.modeSystemHint')}
       >
         <Monitor size={14} />
@@ -47,8 +54,8 @@ export function PrinterStatus({ connected, status, detectedModel, printMode, onC
   if (printMode === 'network') {
     return (
       <button
-        onClick={onClick}
-        className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-purple-50 text-purple-700 text-xs hover:bg-purple-100 transition-colors dark:bg-purple-900/30 dark:text-purple-400"
+        onClick={onOpenSettings}
+        className={`${chip} bg-purple-50 text-purple-700 hover:bg-purple-100 dark:bg-purple-900/30 dark:text-purple-400`}
         title={t('printer.modeNetworkHint')}
       >
         <Globe size={14} />
@@ -60,24 +67,37 @@ export function PrinterStatus({ connected, status, detectedModel, printMode, onC
   if (connected) {
     return (
       <button
-        onClick={onClick}
-        className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-green-50 text-green-700 text-xs hover:bg-green-100 transition-colors"
-        title={t('app.settings')}
+        onClick={onOpenSettings}
+        className={`${chip} bg-green-50 text-green-700 hover:bg-green-100`}
+        title={t('printer.connectedHint')}
       >
-        <Usb size={14} />
-        <span>{t('printer.connected', { model: detectedModel ?? 'Drucker' })}</span>
+        <span className="w-2 h-2 rounded-full bg-green-500 shrink-0" />
+        <span className="truncate">
+          {detectedModel ?? t('printer.genericName')}
+          {mediaText && <span className="opacity-75"> · {mediaText}</span>}
+        </span>
+      </button>
+    )
+  }
+
+  const connect = onConnect ?? onOpenSettings
+  if (status === 'error') {
+    return (
+      <button onClick={connect} className={`${chip} bg-red-50 text-red-700 hover:bg-red-100`} title={error}>
+        <AlertTriangle size={14} className="shrink-0" />
+        <span className="truncate max-w-56">{t('printer.connectFailed')}</span>
       </button>
     )
   }
 
   return (
     <button
-      onClick={onClick}
-      className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-yellow-50 text-yellow-700 text-xs hover:bg-yellow-100 transition-colors"
-      title={t('printer.configureInSettings')}
+      onClick={connect}
+      className={`${chip} font-medium border border-blue-300 text-blue-700 bg-blue-50 hover:bg-blue-100`}
+      title={onConnect ? t('printer.connectHint') : t('printer.configureInSettings')}
     >
-      <Unplug size={14} />
-      <span>{t('printer.disconnected')}</span>
+      <Usb size={14} className="shrink-0" />
+      <span className="truncate">{t('printer.connectGeneric')}</span>
     </button>
   )
 }

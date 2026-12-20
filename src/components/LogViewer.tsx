@@ -176,8 +176,8 @@ export function LogViewer() {
       }
       return line
     })
-    const header = `P-Touch Editor Log — ${new Date().toLocaleString('de-CH')}\nFilter: ${levelFilter.size ? `Level: ${[...levelFilter].join(', ')}` : 'Alle Level'}, ${categoryFilter.size ? `Kategorien: ${[...categoryFilter].join(', ')}` : 'Alle Kategorien'}${search ? `, Suche: "${search}"` : ''}\n${entries.length} von ${logger.count} Einträgen\n${'─'.repeat(80)}\n`
-    downloadFile(header + lines.join('\n'), `ptouch-log-${ts()}.txt`, 'text/plain')
+    const header = `Labelwerk Log — ${new Date().toLocaleString('de-CH')}\nFilter: ${levelFilter.size ? `Level: ${[...levelFilter].join(', ')}` : 'Alle Level'}, ${categoryFilter.size ? `Kategorien: ${[...categoryFilter].join(', ')}` : 'Alle Kategorien'}${search ? `, Suche: "${search}"` : ''}\n${entries.length} von ${logger.count} Einträgen\n${'─'.repeat(80)}\n`
+    downloadFile(header + lines.join('\n'), `labelwerk-log-${ts()}.txt`, 'text/plain')
     setShowExportMenu(false)
   }
 
@@ -194,12 +194,12 @@ export function LogViewer() {
       exportedEntries: entries.length,
       entries,
     }
-    downloadFile(JSON.stringify(data, null, 2), `ptouch-log-filtered-${ts()}.json`, 'application/json')
+    downloadFile(JSON.stringify(data, null, 2), `labelwerk-log-filtered-${ts()}.json`, 'application/json')
     setShowExportMenu(false)
   }
 
   const exportAllJson = () => {
-    downloadFile(logger.export(), `ptouch-log-full-${ts()}.json`, 'application/json')
+    downloadFile(logger.export(), `labelwerk-log-full-${ts()}.json`, 'application/json')
     setShowExportMenu(false)
   }
 

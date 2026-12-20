@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback } from 'react'
+import { useEffect, useRef, useState, useCallback, type ReactNode } from 'react'
 import * as fabric from 'fabric'
 import type { LabelSize } from '../../types'
 import { DISPLAY_SCALE, mmToPx, pxToMm } from '../../lib/printer/labels'
@@ -13,13 +13,26 @@ interface Props {
   onCanvasReady: (canvas: fabric.Canvas) => void
   onSelectionChange: (obj: fabric.FabricObject | null) => void
   onLengthChange?: (lengthMm: number) => void
+  /** Shown below the label while it has no elements (quick start) */
+  emptyState?: ReactNode
 }
 
 const PADDING_PX = 30
 const MIN_LENGTH_MM = 20
+// An empty endless label is shown at a natural size instead of a narrow strip
+const EMPTY_LENGTH_MM = 60
 const RULER_SIZE = 24
+const MIN_ZOOM = 0.1
+const MAX_ZOOM = 4
+// Automatic zoom never enlarges beyond this, so small labels stay crisp
+const MAX_FIT_ZOOM = 2
+const QUICK_START_HEIGHT = 110
 
-export function LabelCanvas({ labelSize, onCanvasReady, onSelectionChange, onLengthChange }: Props) {
+function clampZoom(z: number): number {
+  return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.round(z * 100) / 100))
+}
+
+export function LabelCanvas({ labelSize, onCanvasReady, onSelectionChange, onLengthChange, emptyState }: Props) {
   const { t } = useTranslation()
   const canvasElRef = useRef<HTMLCanvasElement>(null)
   const fabricRef = useRef<fabric.Canvas | null>(null)
@@ -27,7 +40,10 @@ export function LabelCanvas({ labelSize, onCanvasReady, onSelectionChange, onLen
   const [currentLengthMm, setCurrentLengthMm] = useState(0)
   const [displayWidth, setDisplayWidth] = useState(0)
   const [displayHeight, setDisplayHeight] = useState(0)
-  const [zoom, setZoom] = useState(1)
+  // null = automatic: the label is scaled to fit the workspace
+  const [manualZoom, setManualZoom] = useState<number | null>(null)
+  const [workspace, setWorkspace] = useState({ width: 0, height: 0 })
+  const zoomRef = useRef(1)
   const containerRef = useRef<HTMLDivElement>(null)
   const canvasFrameRef = useRef<HTMLDivElement>(null)
   const [grid, setGrid] = useState<GridSettings>({ visible: false, snap: false, size: 20 })
@@ -64,7 +80,7 @@ export function LabelCanvas({ labelSize, onCanvasReady, onSelectionChange, onLen
       // Continuous label: auto-length based on content
       const objects = c.getObjects()
       if (objects.length === 0) {
-        lengthMm = MIN_LENGTH_MM
+        lengthMm = EMPTY_LENGTH_MM
       } else {
         let maxRight = 0
         objects.forEach(obj => {
@@ -109,6 +125,13 @@ export function LabelCanvas({ labelSize, onCanvasReady, onSelectionChange, onLen
       backgroundColor: '#ffffff',
       selection: true,
     })
+    // Render at the zoomed resolution, so an enlarged label is not blurry.
+    // (Capped: very long labels would otherwise need a huge bitmap.)
+    c.getRetinaScaling = () => {
+      const wanted = (window.devicePixelRatio || 1) * Math.max(1, zoomRef.current)
+      const sizeLimit = 8192 / Math.max(c.width, c.height, 1)
+      return Math.max(1, Math.min(wanted, 4, sizeLimit))
+    }
 
     setDisplayWidth(dw)
     setDisplayHeight(dh)
@@ -313,27 +336,50 @@ export function LabelCanvas({ labelSize, onCanvasReady, onSelectionChange, onLen
 
   const widthMm = labelSize.widthMm
 
-  const zoomIn = () => setZoom(z => Math.min(4, Math.round((z + 0.25) * 100) / 100))
-  const zoomOut = () => setZoom(z => Math.max(0.1, Math.round((z - 0.25) * 100) / 100))
-
-  const calcFitZoom = useCallback(() => {
-    const container = containerRef.current
-    if (!container || !displayWidth) return 1
-    const availW = container.clientWidth - 40 // padding
-    const canvasW = displayWidth + RULER_SIZE
-    if (canvasW > availW) return Math.round((availW / canvasW) * 100) / 100
-    return 1
-  }, [displayWidth])
-
-  const zoomReset = () => setZoom(1)
-  const zoomFit = () => setZoom(calcFitZoom())
-
-  // Auto-fit on mobile when label changes
+  // Follow the size of the workspace (window resized, side panels, mobile)
   useEffect(() => {
-    if (window.innerWidth < 1024 && displayWidth > 0) {
-      setZoom(calcFitZoom())
-    }
-  }, [displayWidth, calcFitZoom])
+    const el = containerRef.current
+    if (!el) return
+    const observer = new ResizeObserver(() => {
+      setWorkspace(prev => (
+        prev.width === el.clientWidth && prev.height === el.clientHeight
+          ? prev
+          : { width: el.clientWidth, height: el.clientHeight }
+      ))
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
+  // Zoom at which the whole label (with rulers) is visible
+  let fitZoom = 1
+  if (displayWidth && displayHeight && workspace.width && workspace.height) {
+    const padding = workspace.width < 640 ? 16 : 48
+    // Room for the size text and the quick start under the label. Reserved
+    // above as well (the label is centred) and always, so that adding the
+    // first element neither moves nor rescales the label.
+    const reserved = 56 + 2 * QUICK_START_HEIGHT
+    const availW = workspace.width - padding
+    const availH = workspace.height - padding - reserved
+    const raw = Math.min(availW / (displayWidth + RULER_SIZE), availH / (displayHeight + RULER_SIZE))
+    // Steps instead of a continuous value, so the view does not jitter while editing
+    const stepped = raw >= 1 ? Math.floor(raw * 4) / 4 : Math.floor(raw * 20) / 20
+    fitZoom = Math.max(0.25, Math.min(MAX_FIT_ZOOM, stepped))
+  }
+  const zoom = manualZoom ?? fitZoom
+  const autoZoom = manualZoom === null
+
+  useEffect(() => {
+    zoomRef.current = zoom
+    // Re-apply the canvas size so its bitmap matches the new zoom
+    const c = fabricRef.current
+    if (c) resizeCanvas(c, c.width, c.height)
+  }, [zoom, resizeCanvas])
+
+  const zoomIn = () => setManualZoom(clampZoom(zoom + 0.25))
+  const zoomOut = () => setManualZoom(clampZoom(zoom - 0.25))
+  const zoomReset = () => setManualZoom(1)
+  const zoomFit = () => setManualZoom(null)
 
   // Drag from ruler to create guide
   const handleRulerDrag = useCallback((axis: 'x' | 'y') => {
@@ -374,10 +420,8 @@ export function LabelCanvas({ labelSize, onCanvasReady, onSelectionChange, onLen
     const handler = (e: WheelEvent) => {
       if (e.ctrlKey || e.metaKey) {
         e.preventDefault()
-        setZoom(z => {
-          const delta = e.deltaY > 0 ? -0.1 : 0.1
-          return Math.max(0.25, Math.min(4, Math.round((z + delta) * 100) / 100))
-        })
+        const delta = e.deltaY > 0 ? -0.1 : 0.1
+        setManualZoom(clampZoom(Math.max(0.25, zoomRef.current + delta)))
       }
     }
     el.addEventListener('wheel', handler, { passive: false })
@@ -396,21 +440,50 @@ export function LabelCanvas({ labelSize, onCanvasReady, onSelectionChange, onLen
         canvasHeight={displayHeight}
       />
 
-      <div ref={containerRef} className="relative flex-1 overflow-hidden lg:overflow-auto bg-gray-100 dark:bg-gray-950">
+      <div
+        ref={containerRef}
+        className="relative flex-1 overflow-hidden lg:overflow-auto bg-gray-100 dark:bg-gray-950"
+        onMouseDown={e => {
+          // A click on the empty workspace around the label deselects (and ends text editing)
+          if ((e.target as HTMLElement).closest('[data-keep-selection]')) return
+          const c = fabricRef.current
+          if (!c || !c.getActiveObject()) return
+          c.discardActiveObject()
+          c.requestRenderAll()
+        }}
+      >
         {/* Zoom controls — fixed position so they're always visible */}
-        <div className="fixed lg:absolute top-auto lg:top-2 bottom-16 lg:bottom-auto right-2 z-30 lg:z-10 flex items-center gap-1 bg-white/90 dark:bg-gray-800/90 backdrop-blur rounded-lg border border-gray-200 dark:border-gray-700 shadow-sm px-1 py-0.5">
-          <button onClick={zoomOut} className="p-1 rounded hover:bg-gray-100" title={t('canvas.zoomOut')}><ZoomOut size={14} /></button>
+        <div data-keep-selection className="fixed lg:absolute top-auto lg:top-2 bottom-16 lg:bottom-auto right-2 z-10 flex items-center gap-1 bg-white/90 dark:bg-gray-800/90 backdrop-blur rounded-lg border border-gray-200 dark:border-gray-700 shadow-sm px-1 py-0.5">
+          <button onClick={zoomOut} className="p-1 rounded hover:bg-gray-100" title={t('canvas.zoomOut')} aria-label={t('canvas.zoomOut')}><ZoomOut size={14} /></button>
           <button onClick={zoomReset} className="px-1.5 py-0.5 text-xs font-mono hover:bg-gray-100 rounded min-w-10 text-center" title={t('canvas.zoomReset')}>
             {Math.round(zoom * 100)}%
           </button>
-          <button onClick={zoomIn} className="p-1 rounded hover:bg-gray-100" title={t('canvas.zoomIn')}><ZoomIn size={14} /></button>
-          <button onClick={zoomFit} className="p-1 rounded hover:bg-gray-100" title={t('canvas.zoomFit')}><Maximize size={14} /></button>
+          <button onClick={zoomIn} className="p-1 rounded hover:bg-gray-100" title={t('canvas.zoomIn')} aria-label={t('canvas.zoomIn')}><ZoomIn size={14} /></button>
+          <button
+            onClick={zoomFit}
+            className={`p-1 rounded ${autoZoom ? 'bg-blue-100 text-blue-700' : 'hover:bg-gray-100'}`}
+            title={`${t('canvas.zoomFit')}${autoZoom ? ` (${t('canvas.auto')})` : ''}`}
+            aria-label={t('canvas.zoomFit')}
+            aria-pressed={autoZoom}
+          >
+            <Maximize size={14} />
+          </button>
         </div>
 
-        {/* Scrollable + zoomable content */}
-        <div className="min-h-full min-w-fit flex items-center justify-center p-2 sm:p-6">
-          <div className="flex flex-col items-center gap-2" style={{ transform: `scale(${zoom})`, transformOrigin: 'center center' }}>
-            <div className="relative" style={{ paddingLeft: RULER_SIZE, paddingTop: RULER_SIZE }}>
+        {/* Scrollable content: the label, scaled, with its real size reserved so it can be scrolled */}
+        <div className="min-h-full min-w-fit flex flex-col items-center justify-center gap-2 p-2 sm:p-6">
+          <div data-keep-selection style={{ width: (displayWidth + RULER_SIZE) * zoom, height: (displayHeight + RULER_SIZE) * zoom }}>
+            <div
+              className="relative"
+              style={{
+                width: displayWidth + RULER_SIZE,
+                height: displayHeight + RULER_SIZE,
+                paddingLeft: RULER_SIZE,
+                paddingTop: RULER_SIZE,
+                transform: `scale(${zoom})`,
+                transformOrigin: 'top left',
+              }}
+            >
               {/* Rulers — draggable to create guides */}
               <div onMouseDown={() => handleRulerDrag('x')}>
                 <TopRuler widthPx={displayWidth} lengthMm={currentLengthMm} />
@@ -419,7 +492,7 @@ export function LabelCanvas({ labelSize, onCanvasReady, onSelectionChange, onLen
                 <LeftRuler heightPx={displayHeight} widthMm={widthMm} />
               </div>
               <div
-                className="absolute top-0 left-0 bg-gray-200 border-r border-b border-gray-300"
+                className="absolute top-0 left-0 bg-gray-200 dark:bg-gray-700 border-r border-b border-gray-300"
                 style={{ width: RULER_SIZE, height: RULER_SIZE }}
               />
               <div className="relative" style={{ width: displayWidth, height: displayHeight }}>
@@ -431,12 +504,16 @@ export function LabelCanvas({ labelSize, onCanvasReady, onSelectionChange, onLen
                 <GuidesOverlay guides={guides} width={displayWidth} height={displayHeight} onRemove={removeGuide} />
               </div>
             </div>
-            <div className="text-xs text-gray-500 font-mono mt-1">
-              {widthMm} x {currentLengthMm} mm
-              {labelSize.heightMm === null && (
-                <span className="ml-2 text-blue-500">(auto)</span>
-              )}
-            </div>
+          </div>
+          <div className="relative text-xs text-gray-500 font-mono">
+            {widthMm} x {currentLengthMm} mm
+            {labelSize.heightMm === null && (
+              <span className="ml-2 text-blue-500" title={t('label.autoLengthHint')}>(auto)</span>
+            )}
+            {/* Out of the layout flow: appearing and disappearing must not move the label */}
+            {emptyState && (
+              <div className="absolute top-full left-1/2 -translate-x-1/2 w-max max-w-[92vw] font-sans">{emptyState}</div>
+            )}
           </div>
         </div>
       </div>

@@ -1,0 +1,42 @@
+# Labelwerk als Container
+#
+#   1. .env.example nach .env kopieren und ausfüllen (für Home Assistant)
+#   2. docker compose up -d --build
+#   3. Im Browser öffnen: http://<adresse-des-servers>:8080
+#
+# Auf Unraid: siehe unraid/ANLEITUNG.md
+#
+services:
+  labelwerk:
+    build: .
+    image: labelwerk:latest
+    container_name: labelwerk
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      # Geräte-Etiketten aus Home Assistant (beide Werte aus der Datei .env)
+      HA_URL: ${HA_URL:-}
+      HA_TOKEN: ${HA_TOKEN:-}
+      # Adresse, unter der Home Assistant vom Handy aus erreichbar ist (für Links im QR-Code).
+      # Leer = Home Assistant nach seiner eigenen Adresse fragen.
+      HA_PUBLIC_URL: ${HA_PUBLIC_URL:-}
+
+    # ── Drucker am Server ──
+    # Hängt der Brother QL per USB an diesem Rechner, kann jedes Gerät im Netz
+    # darauf drucken (in der App: Einstellungen → Drucker → «Netzwerk»).
+    #
+    # Der Ordner /dev/usb enthält den Drucker als lp0, sobald er eingeschaltet
+    # ist. Als Ordner eingebunden, darf der Drucker beim Start des Containers
+    # auch aus sein und später ein- und ausgeschaltet werden.
+    volumes:
+      - /dev/usb:/dev/usb
+    device_cgroup_rules:
+      - "c 180:* rmw"   # USB-Drucker (/dev/usb/lp*)
+
+    # Falls der Server /dev/usb/lp0 nicht anlegt (Befehl «ls /dev/usb» zeigt
+    # bei eingeschaltetem Drucker nichts): stattdessen den USB-Bus durchreichen.
+    #   volumes:
+    #     - /dev/bus/usb:/dev/bus/usb
+    #   device_cgroup_rules:
+    #     - "c 189:* rmw"

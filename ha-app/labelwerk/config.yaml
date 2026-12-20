@@ -1,0 +1,34 @@
+name: Labelwerk
+version: "0.1.0"
+slug: labelwerk
+description: "Label editor for Brother QL label printers: design labels, print them and label your Home Assistant devices with QR codes"
+url: https://github.com/Z30-Z30/labelwerk-ha-app
+arch:
+  - amd64
+  - aarch64
+init: false
+startup: application
+boot: auto
+# Prebuilt multi-architecture image (amd64, aarch64), the same one the Docker and Unraid installs use.
+image: ghcr.io/z30-z30/labelwerk
+# Shown inside Home Assistant ("Show in sidebar"); Home Assistant checks the sign-in.
+ingress: true
+ingress_port: 8080
+panel_icon: mdi:label-multiple-outline
+panel_title: Labelwerk
+# Read-only use: devices, entities and areas, for device labels with a QR code.
+homeassistant_api: true
+# A Brother QL plugged into the Home Assistant device itself.
+usb: true
+# Off by default: on this port there is no sign-in (see the option "direct_access").
+ports:
+  8080/tcp: null
+ports_description:
+  8080/tcp: Web interface (direct access, no sign-in)
+watchdog: http://[HOST]:[PORT:8080]/health
+options:
+  print_server: ""
+  direct_access: false
+schema:
+  print_server: str?
+  direct_access: bool

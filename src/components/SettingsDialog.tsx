@@ -374,7 +374,7 @@ export function SettingsDialog({ onClose, settings, onSettingsChange, printer, o
               <div className="flex items-center gap-3">
                 <div className="w-12 h-12 bg-blue-600 rounded-xl flex items-center justify-center text-white font-bold text-lg">PT</div>
                 <div>
-                  <h3 className="font-semibold text-lg">P-Touch Web Editor</h3>
+                  <h3 className="font-semibold text-lg">Labelwerk</h3>
                   <p className="text-sm text-gray-500">{t('settings.aboutVersion')}</p>
                 </div>
               </div>
@@ -460,7 +460,7 @@ export function SettingsDialog({ onClose, settings, onSettingsChange, printer, o
                   const url = URL.createObjectURL(blob)
                   const a = document.createElement('a')
                   a.href = url
-                  a.download = `ptouch-settings-${new Date().toISOString().slice(0, 10)}.json`
+                  a.download = `labelwerk-settings-${new Date().toISOString().slice(0, 10)}.json`
                   a.click()
                   URL.revokeObjectURL(url)
                 }}
@@ -574,7 +574,7 @@ function NetworkSettings({ printer, onPrinterChange }: { printer: PrinterModel; 
           value={url}
           onChange={e => setUrl(e.target.value)}
           onBlur={handleSaveUrl}
-          placeholder="http://localhost:8765"
+          placeholder="http://192.168.1.20:8080"
           className="w-full border border-gray-300 dark:border-gray-600 rounded px-2 py-1.5 text-xs bg-white dark:bg-gray-700 font-mono"
         />
         <p className="text-xs text-gray-400">{t('printer.networkUrlHint')}</p>
@@ -660,7 +660,7 @@ function NetworkSettings({ printer, onPrinterChange }: { printer: PrinterModel; 
       {/* Docker hint */}
       <div className="text-xs text-gray-400 bg-gray-50 dark:bg-gray-900 rounded p-2 font-mono">
         <p className="font-sans mb-1">🐳 {t('printer.dockerHint')}</p>
-        <code>docker run -d --device=/dev/usb/lp0 \<br/>  -p 8765:8765 ptouch-bridge</code>
+        <code>-v /dev/usb:/dev/usb \<br/>  --device-cgroup-rule="c 180:* rmw"</code>
       </div>
     </div>
   )

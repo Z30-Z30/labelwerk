@@ -7,6 +7,8 @@ type CanvasEventName = keyof fabric.CanvasEvents
 export const OBJECT_LIST_EVENTS: readonly CanvasEventName[] = [
   'object:added', 'object:removed', 'object:modified',
   'selection:created', 'selection:updated', 'selection:cleared',
+  // Typing changes a text's name in the layer list; editing changes what applies to it
+  'text:changed', 'text:editing:entered', 'text:editing:exited',
 ]
 
 export const OBJECT_MODIFIED_EVENTS: readonly CanvasEventName[] = ['object:modified']

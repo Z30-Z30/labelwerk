@@ -1,4 +1,4 @@
-import { useRef, useCallback, useEffect } from 'react'
+import { useRef, useCallback, useEffect, useState } from 'react'
 import type * as fabric from 'fabric'
 
 const MAX_HISTORY = 50
@@ -7,6 +7,14 @@ export function useHistory(canvas: fabric.Canvas | null) {
   const undoStack = useRef<string[]>([])
   const redoStack = useRef<string[]>([])
   const isRestoring = useRef(false)
+  // The histories of documents that are open but not on the canvas right now
+  const parked = useRef(new Map<string, { undo: string[]; redo: string[] }>())
+  // Mirrors the stack sizes, so buttons can show whether there is anything to undo/redo
+  const [available, setAvailable] = useState({ undo: false, redo: false })
+  const syncAvailable = useCallback(() => {
+    const next = { undo: undoStack.current.length > 1, redo: redoStack.current.length > 0 }
+    setAvailable(prev => (prev.undo === next.undo && prev.redo === next.redo ? prev : next))
+  }, [])
 
   // Listen for canvas changes
   useEffect(() => {
@@ -29,6 +37,7 @@ export function useHistory(canvas: fabric.Canvas | null) {
       if (stack.length > MAX_HISTORY) stack.shift()
       // Any new action clears the redo stack
       redoStack.current = []
+      syncAvailable()
     }
 
     const handler = (e?: { target?: fabric.FabricObject }) => {
@@ -52,7 +61,7 @@ export function useHistory(canvas: fabric.Canvas | null) {
       canvas.off('object:removed', handler)
       canvas.off('object:modified', handler)
     }
-  }, [canvas])
+  }, [canvas, syncAvailable])
 
   const restore = useCallback(async (json: string) => {
     if (!canvas) return
@@ -70,15 +79,45 @@ export function useHistory(canvas: fabric.Canvas | null) {
     if (isRestoring.current || undoStack.current.length <= 1) return
     // Move current state to redo, restore the one before it
     redoStack.current.push(undoStack.current.pop()!)
+    syncAvailable()
     await restore(undoStack.current[undoStack.current.length - 1])
-  }, [restore])
+  }, [restore, syncAvailable])
 
   const redo = useCallback(async () => {
     if (isRestoring.current || redoStack.current.length === 0) return
     const next = redoStack.current.pop()!
     undoStack.current.push(next)
+    syncAvailable()
     await restore(next)
-  }, [restore])
+  }, [restore, syncAvailable])
 
-  return { undo, redo }
+  /**
+   * Put another document on the canvas. `load` replaces the canvas content;
+   * that is not an undoable step. Each document keeps its own history: the one
+   * of `leaving` is set aside, the one of `entering` continues (or starts).
+   */
+  const openDocument = useCallback(async (leaving: string | null, entering: string, load: () => Promise<void>) => {
+    if (!canvas) return
+    if (leaving && leaving !== entering) {
+      parked.current.set(leaving, { undo: undoStack.current, redo: redoStack.current })
+    }
+    isRestoring.current = true
+    try {
+      await load()
+    } finally {
+      isRestoring.current = false
+    }
+    const kept = parked.current.get(entering)
+    parked.current.delete(entering)
+    undoStack.current = kept?.undo ?? [JSON.stringify(canvas.toJSON())]
+    redoStack.current = kept?.redo ?? []
+    syncAvailable()
+  }, [canvas, syncAvailable])
+
+  /** A document was closed: its history is no longer needed */
+  const forgetDocument = useCallback((key: string) => {
+    parked.current.delete(key)
+  }, [])
+
+  return { undo, redo, canUndo: available.undo, canRedo: available.redo, openDocument, forgetDocument }
 }

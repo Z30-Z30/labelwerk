@@ -6,18 +6,30 @@
  * to a bridge server running alongside the web app.
  *
  * Bridge server API:
+ * The server is server/index.mjs (with server/printer.mjs).
+ *
  *   POST /print   — body: { data: base64, usbPath?: string }
  *   GET  /status  — returns { connected: boolean, printer?: string }
  *   GET  /health  — returns 200 if server is running
  */
 
 import { logger } from '../logger'
+import { t } from '../i18n'
 
 const STORAGE_KEY = 'ptouch-network-url'
 const USB_PATH_KEY = 'ptouch-usb-path'
 
+/**
+ * Served by the container, the print bridge is the server the app came from.
+ * During development it is a separate process.
+ */
+function defaultNetworkUrl(): string {
+  if (import.meta.env.DEV) return 'http://localhost:8080'
+  return new URL('.', window.location.href).href.replace(/\/$/, '')
+}
+
 export function getNetworkUrl(): string {
-  return localStorage.getItem(STORAGE_KEY) ?? 'http://localhost:8765'
+  return localStorage.getItem(STORAGE_KEY) ?? defaultNetworkUrl()
 }
 
 export function setNetworkUrl(url: string) {
@@ -77,8 +89,16 @@ export async function networkPrint(data: Uint8Array, url?: string, usbPath?: str
   })
 
   if (!res.ok) {
+    // The server explains what went wrong ({ error: "…" })
     const body = await res.text().catch(() => '')
-    throw new Error(`Print-Bridge Fehler: HTTP ${res.status} — ${body}`)
+    let message = body
+    try {
+      const answer = JSON.parse(body) as { error?: string; code?: string }
+      // Known problems in the user's language, anything else as the server words it
+      const key = `printer.error.${answer.code}`
+      message = answer.code && t(key) !== key ? t(key) : answer.error ?? body
+    } catch { /* not JSON: show the text as it is */ }
+    throw new Error(message || `HTTP ${res.status}`)
   }
 
   logger.info('print', 'Netzwerk-Druckauftrag erfolgreich')

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CommunityApplications>
+  <Profile>
+    Self-hosted apps for the home. Currently: Labelwerk, a label editor for Brother QL label printers that prints from any device in the network and labels Home Assistant devices with QR codes. Support: the issue tracker of the project on GitHub.
+  </Profile>
+  <Icon>https://raw.githubusercontent.com/Z30-Z30/unraid-templates/main/icon.png</Icon>
+  <WebPage>https://github.com/Z30-Z30/unraid-templates</WebPage>
+</CommunityApplications>

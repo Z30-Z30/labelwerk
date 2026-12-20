@@ -2,14 +2,14 @@
  * Lightweight i18n system
  *
  * - Detects browser language on first load
- * - Falls back to German (de) as default
- * - Supports: de, en, fr, it, es, pt, ja
+ * - German is built in and the fallback for missing texts; every other
+ *   language is a file of its own (./locales), loaded when it is used
  * - User can override in settings
  */
 
 import { logger } from './logger'
 
-export type Locale = 'de' | 'en' | 'fr' | 'it' | 'es' | 'pt' | 'ja'
+export type Locale = 'de' | 'en' | 'fr' | 'it' | 'es' | 'pt' | 'nl' | 'ja'
 
 export const LOCALE_NAMES: Record<Locale, string> = {
   de: 'Deutsch',
@@ -18,6 +18,7 @@ export const LOCALE_NAMES: Record<Locale, string> = {
   it: 'Italiano',
   es: 'Español',
   pt: 'Português',
+  nl: 'Nederlands',
   ja: '日本語',
 }
 
@@ -29,7 +30,136 @@ type Translations = Record<string, string>
 // ── German (base/fallback) ──
 const de: Translations = {
   // App
-  'app.title': 'P-Touch Editor',
+  'app.title': 'Labelwerk',
+  'scanner.hint': 'Code vor die Kamera halten – Lage und Winkel spielen keine Rolle',
+  'scanner.unavailable': 'Hier ist keine Kamera verfügbar. Wähle stattdessen ein Foto mit dem Code.',
+  'scanner.photo': 'Foto wählen',
+  'scanner.backToCamera': 'Zur Kamera',
+  'scanner.reading': 'Foto wird gelesen …',
+  'scanner.noneInPhoto': 'Im Foto wurde kein Code erkannt.',
+  'scanner.torch': 'Licht',
+  'scanner.pickOne': '{count} Codes erkannt – wähle den gewünschten aus',
+  'scanner.privacy': 'Die Bilder werden auf diesem Gerät ausgewertet und nirgends hochgeladen.',
+  'ha.title': 'Geräte-Etikett aus Home Assistant',
+  'ha.subtitle': 'Gerät oder Entität auswählen – die Angaben kommen als Text und QR-Code aufs Etikett.',
+  'ha.connectedTo': '{name} · {count} Geräte',
+  'ha.cardText': 'Gerät oder Entität auswählen: Name, IP- und MAC-Adresse als Text und QR-Code',
+  'ha.loading': 'Geräte werden aus Home Assistant geladen …',
+  'ha.retry': 'Erneut versuchen',
+  'ha.search': 'Gerät, Entität, IP oder MAC suchen …',
+  'ha.noResults': 'Nichts gefunden.',
+  'ha.moreResults': '… und {count} weitere. Suche eingrenzen.',
+  'ha.device': 'Gerät',
+  'ha.entity': 'Entität',
+  'ha.pickHint': 'Wähle links ein Gerät oder eine Entität aus.',
+  'ha.back': 'Zur Liste',
+  'ha.entityOptional': 'Entität (optional)',
+  'ha.noEntity': '— keine, nur das Gerät —',
+  'ha.fields': 'Angaben auf dem Etikett',
+  'ha.qrContent': 'Inhalt des QR-Codes',
+  'ha.qr.info': 'Die gewählten Angaben als Text',
+  'ha.qr.infoHint': 'Lesbar mit jeder Kamera, auch ohne Netz',
+  'ha.qr.link': 'Link zum Gerät in Home Assistant',
+  'ha.qr.linkHint': 'Scannen öffnet die Geräteseite',
+  'ha.qr.web': 'Link zur Weboberfläche des Geräts',
+  'ha.create': 'Etikett erstellen',
+  'ha.qrTooFine': 'Der QR-Code wird auf diesem Etikett sehr fein und lässt sich vielleicht nicht scannen. Weniger Angaben wählen oder ein breiteres Etikett nehmen.',
+  'ha.field.name': 'Name',
+  'ha.field.entity': 'Entität',
+  'ha.field.area': 'Bereich',
+  'ha.field.model': 'Modell',
+  'ha.field.ip': 'IP',
+  'ha.field.mac': 'MAC',
+  'ha.field.hostname': 'Hostname',
+  'ha.field.serial': 'Seriennummer',
+  'ha.field.firmware': 'Firmware',
+  'ha.field.web': 'Weboberfläche',
+  'ha.field.link': 'Home Assistant',
+  'ha.problem.no-server.title': 'Home Assistant ist hier nicht verfügbar',
+  'ha.problem.no-server.text': 'Diese Funktion braucht den Server der App (Docker-Container). Er ist gerade nicht erreichbar – zum Beispiel ohne Netz, oder weil die App nicht aus dem Container geladen wurde.',
+  'ha.problem.not-configured.title': 'Home Assistant ist noch nicht eingerichtet',
+  'ha.problem.not-configured.text': 'Im Container fehlen HA_URL und HA_TOKEN. Trage beides in die Datei .env ein (Vorlage: .env.example) und starte den Container neu.',
+  'ha.problem.failed.title': 'Home Assistant antwortet nicht',
+  'projects.title': 'Meine Etiketten',
+  'projects.subtitle': 'Alles, was du gestaltest, wird automatisch gespeichert und bleibt hier auffindbar.',
+  'projects.browseHint': 'Alle gespeicherten Etiketten anzeigen',
+  'projects.untitled': 'Neues Etikett',
+  'projects.new': 'Neues Etikett',
+  'projects.close': 'Tab schliessen',
+  'projects.renameHint': 'Doppelklick zum Umbenennen',
+  'projects.rename': 'Umbenennen',
+  'projects.autoName': 'Name (leer = automatisch)',
+  'projects.duplicate': 'Duplizieren',
+  'projects.delete': 'Löschen',
+  'projects.copyName': '{name} (Kopie)',
+  'projects.saved': 'Gespeichert',
+  'projects.saving': 'Speichert …',
+  'projects.autoSaveHint': 'Jede Änderung wird automatisch gespeichert',
+  'projects.search': 'Etikett suchen (Name, Text oder Code-Inhalt) …',
+  'projects.filterAll': 'Alle',
+  'projects.filterPrinted': 'Gedruckt',
+  'projects.empty': 'Noch keine Etiketten gespeichert. Sobald du etwas auf ein Etikett setzt, erscheint es hier.',
+  'projects.noResults': 'Kein passendes Etikett gefunden.',
+  'projects.isOpen': 'Geöffnet',
+  'projects.openHint': 'In einem Tab öffnen',
+  'projects.today': 'heute, {time}',
+  'projects.yesterday': 'gestern, {time}',
+  'projects.printed': '{count}× gedruckt · {when}',
+  'toast.projectClosed': '«{name}» geschlossen und gespeichert',
+  'toast.reopen': 'Wieder öffnen',
+  'toast.projectDeleted': '«{name}» gelöscht',
+  'toast.templateOpenedInTab': 'Vorlage «{name}» in neuem Tab geöffnet',
+  'app.saveTemplateShort': 'Als Vorlage',
+  'toast.templateFailed': 'Die Vorlage konnte nicht geladen werden.',
+  'templates.search': 'Vorlage suchen …',
+  'templates.onlyMatching': 'Nur für die eingelegte Rolle ({media})',
+  'templates.noResults': 'Keine passende Vorlage gefunden.',
+  'templates.unknownLabel': 'Unbekanntes Etikett',
+  'templates.cat.shipping': 'Adresse & Versand',
+  'templates.cat.office': 'Büro & Organisation',
+  'templates.cat.storage': 'Lager, Inventar & Verkauf',
+  'templates.cat.household': 'Haushalt & Küche',
+  'templates.cat.signs': 'Hinweise & Schilder',
+  'templates.cat.codes': 'QR-Codes & Kontakt',
+  'app.saveAsTemplate': 'Als Vorlage speichern',
+  'app.tools': 'Werkzeuge',
+  'printer.connectHint': 'Drucker per USB verbinden',
+  'printer.connectedHint': 'Drucker-Einstellungen öffnen',
+  'printer.genericName': 'Drucker',
+  'printer.connectFailed': 'Verbinden fehlgeschlagen – erneut versuchen',
+  'printDialog.notConnectedHint': 'Der Drucker ist noch nicht verbunden.',
+  'label.loadedRoll': 'Im Drucker: {media}',
+  'label.useLoadedRoll': 'Übernehmen',
+  'label.rollMatches': 'Passt zur eingelegten Rolle',
+  'label.noRoll': 'Keine Rolle im Drucker erkannt',
+  'label.groupLoaded': 'Im Drucker eingelegt',
+  'label.groupContinuous': 'Endlos-Rollen',
+  'label.groupDieCut': 'Gestanzte Etiketten',
+  'label.groupCustom': 'Eigenes Format',
+  'label.autoLengthHint': 'Die Länge passt sich automatisch dem Inhalt an',
+  'label.printerHint': 'Druckermodell (wird beim Verbinden automatisch erkannt)',
+  'toast.rollAdopted': 'Etikett auf die eingelegte Rolle umgestellt: {label}',
+  'toast.rollDiffers': 'Im Drucker liegt eine andere Rolle: {media}',
+  'toast.printedOne': 'Etikett gedruckt',
+  'toast.printedMany': '{count} Etiketten gedruckt',
+  'toast.templateSaved': 'Vorlage «{name}» gespeichert',
+  'toast.templateLoaded': 'Vorlage «{name}» geladen',
+  'toast.undo': 'Rückgängig',
+  'templates.saveTitle': 'Als Vorlage speichern',
+  'templates.namePlaceholder': 'z.B. Adress-Etikett',
+  'templates.saveHint': 'Gespeichert wird das Etikett mit allen Elementen. Du findest es später unter «Vorlagen».',
+  'templates.emptyCanvas': 'Das Etikett ist noch leer – es gibt nichts zu speichern.',
+  'empty.title': 'Das Etikett ist noch leer',
+  'empty.hint': 'Füge ein erstes Element hinzu oder starte mit einer Vorlage.',
+  'empty.code': 'QR- / Barcode',
+  'empty.template': 'Vorlage öffnen',
+  'tool.done': 'Fertig',
+  'tool.drawingFree': 'Zeichnen aktiv: mit gedrückter Maustaste auf dem Etikett zeichnen',
+  'tool.drawingCurve': 'Kurve: drei Punkte auf dem Etikett anklicken',
+  'tool.undoShort': 'Rückgängig',
+  'tool.redoShort': 'Wiederherstellen',
+  'canvas.auto': 'automatisch',
+  'canvas.removeGuides': 'Alle Hilfslinien entfernen',
   'app.connectPrinter': 'Drucker verbinden',
   'app.templates': 'Vorlagen',
   'app.save': 'Speichern',
@@ -58,21 +188,26 @@ const de: Translations = {
   'printer.configureInSettings': 'In Einstellungen konfigurieren',
   'printer.usbStatus': 'USB-Status:',
   'printer.modeNetwork': 'Netzwerk / USB-Pfad',
-  'printer.modeNetworkHint': 'Für Docker, VMs, Unraid — verbindet über einen Print-Bridge-Server',
+  'printer.modeNetworkHint': 'Der Drucker hängt per USB am Server (Docker, Unraid) – gedruckt wird über den Server der App',
   'printer.networkUrl': 'Server-Adresse',
-  'printer.networkUrlHint': 'z.B. http://localhost:8765 oder http://192.168.0.100:8765',
+  'printer.networkUrlHint': 'Normalerweise die Adresse, unter der diese App läuft, z. B. http://192.168.1.20:8080',
   'printer.networkTest': 'Verbindung testen',
   'printer.networkOk': 'Verbindung OK',
   'printer.networkFailed': 'Verbindung fehlgeschlagen',
   'printer.usbPath': 'USB-Gerätepfad (optional)',
   'printer.usbPathHint': 'z.B. /dev/usb/lp0 oder auto',
-  'printer.dockerHint': 'Im Docker-Container den USB-Port mit --device=/dev/usb/lp0 durchreichen',
+  'printer.dockerHint': 'Der Container braucht Zugriff auf den Drucker am Server:',
   'printer.searchDevices': 'Drucker suchen',
   'printer.searching': 'Suche...',
   'printer.noDevicesFound': 'Keine Drucker gefunden',
   'printer.devicesFound': '{count} Drucker gefunden',
   'printer.selectDevice': 'Auswählen',
-  'printer.bridgeRequired': 'Drucker-Suche benötigt einen laufenden Print-Bridge-Server',
+  'printer.bridgeRequired': 'Die Suche fragt den Server, welche Drucker bei ihm angeschlossen sind',
+  'printer.error.no-printer': 'Am Server wurde kein Drucker gefunden. Ist er eingeschaltet und per USB verbunden?',
+  'printer.error.no-access': 'Der Server darf nicht auf den Drucker zugreifen. Prüfe, ob der Container Zugriff auf das USB-Gerät hat.',
+  'printer.error.no-answer': 'Der Drucker antwortet nicht. Ist er eingeschaltet?',
+  'printer.error.unknown-printer': 'Der gewählte Drucker ist am Server nicht mehr vorhanden. Wähle ihn in den Einstellungen neu aus.',
+  'printer.error.print-server': 'Der Druck-Server ist nicht erreichbar. Läuft er, und stimmt seine Adresse in der Konfiguration?',
   'printer.scanUsb': 'USB-Geräte scannen',
   'printer.scanUsbHint': 'Zeigt bereits verbundene Brother-Drucker',
   'printer.scanUsbNew': 'Neuen Drucker koppeln',
@@ -176,7 +311,7 @@ const de: Translations = {
   'templates.title': 'Vorlagen',
   'templates.default': 'Standard-Vorlagen',
   'templates.my': 'Meine Vorlagen',
-  'templates.noOwn': 'Noch keine eigenen Vorlagen gespeichert.',
+  'templates.noOwn': 'Eigene Vorlagen legst du mit «Speichern» in der Kopfzeile an.',
   'templates.load': 'Laden',
   'templates.delete': 'Löschen',
   'templates.saveName': 'Vorlagenname:',
@@ -197,6 +332,13 @@ const de: Translations = {
   'printDialog.media': 'Eingelegtes Medium: {width}mm {type}',
   'printDialog.dieCut': 'gestanzt',
   'printDialog.continuous': 'endlos',
+  'printDialog.loadedMedia': 'Im Drucker eingelegt: {media}',
+  'printDialog.noMedia': 'Der Drucker erkennt keine Rolle. Bitte Rolle einlegen und Abdeckung schliessen.',
+  'printDialog.mismatchTitle': 'Rolle und Etikett passen nicht zusammen',
+  'printDialog.mismatchLoaded': 'Im Drucker eingelegt: {media}',
+  'printDialog.mismatchSelected': 'Im Editor gewählt: {label}',
+  'printDialog.mismatchHint': 'Der Drucker würde diesen Auftrag ablehnen (rote LED blinkt, nichts wird gedruckt).',
+  'printDialog.switchLabel': 'Auf {label} umstellen',
 
   // Code dialog
   'code.title': 'Code einfügen',
@@ -230,11 +372,11 @@ const de: Translations = {
 
   // Scanner
   'scanner.title': 'Code scannen',
-  'scanner.starting': 'Kamera wird gestartet...',
+  'scanner.starting': 'Kamera wird gestartet …',
   'scanner.noCamera': 'Keine Kamera gefunden',
   'scanner.retry': 'Erneut versuchen',
   'scanner.switchCamera': 'Kamera wechseln',
-  'scanner.detected': 'Code erkannt!',
+  'scanner.detected': 'Code erkannt',
   'scanner.type': 'Typ:',
   'scanner.data': 'Daten:',
   'scanner.accept': 'Übernehmen',
@@ -338,381 +480,49 @@ const de: Translations = {
   'general.mm': 'mm',
 }
 
-// ── English ──
-const en: Translations = {
-  'app.title': 'P-Touch Editor',
-  'app.connectPrinter': 'Connect Printer',
-  'app.templates': 'Templates',
-  'app.save': 'Save',
-  'app.print': 'Print',
-  'app.settings': 'Settings',
-  'app.darkMode': 'Dark Mode',
-  'app.lightMode': 'Light Mode',
-  'printer.connecting': 'Connecting...',
-  'printer.printing': 'Printing...',
-  'printer.connected': '{model} connected',
-  'printer.connect': 'Connect {model}',
-  'printer.connectGeneric': 'Connect Printer',
-  'printer.webusb.unsupported': 'WebUSB not available',
-  'printer.webusb.hint': 'Please use Chrome or Edge.',
-  'printer.notConnected': 'Printer not connected',
-  'printer.disconnected': 'Not connected',
-  'printer.mode': 'Print Mode',
-  'printer.modeWebusb': 'WebUSB (direct)',
-  'printer.modeSystem': 'System (CUPS/OS)',
-  'printer.modeWebusbHint': 'Direct USB connection — Chrome/Edge only',
-  'printer.modeSystemHint': 'Via system print dialog — all browsers',
-  'printer.driverRequired': 'Brother printer driver must be installed',
-  'printer.configureInSettings': 'Configure in Settings',
-  'printer.usbStatus': 'USB Status:',
-  'printer.modeNetwork': 'Network / USB Path',
-  'printer.modeNetworkHint': 'For Docker, VMs, Unraid — connects via a print bridge server',
-  'printer.networkUrl': 'Server Address',
-  'printer.networkUrlHint': 'e.g. http://localhost:8765 or http://192.168.0.100:8765',
-  'printer.networkTest': 'Test Connection',
-  'printer.networkOk': 'Connection OK',
-  'printer.networkFailed': 'Connection failed',
-  'printer.usbPath': 'USB Device Path (optional)',
-  'printer.usbPathHint': 'e.g. /dev/usb/lp0 or auto',
-  'printer.dockerHint': 'In Docker, pass USB port with --device=/dev/usb/lp0',
-  'printer.error': 'Print error',
-  'label.printer': 'Printer:',
-  'label.label': 'Label:',
-  'label.customSize': 'Custom Size',
-  'label.autoLength': 'Auto Length',
-  'label.width': 'Width (mm)',
-  'label.length': 'Length (mm)',
-  'label.max': 'max {value}mm',
-  'label.continuous': 'Continuous (Auto Length)',
-  'label.apply': 'Apply',
-  'label.background': 'Background:',
-  'label.white': 'White',
-  'tool.text': 'Text',
-  'tool.code': 'Code...',
-  'tool.image': 'Image',
-  'tool.rect': 'Rectangle',
-  'tool.circle': 'Circle',
-  'tool.line': 'Line',
-  'tool.freehand': 'Freehand',
-  'tool.curve': 'Curve (3 points)',
-  'tool.undo': 'Undo (Ctrl+Z)',
-  'tool.redo': 'Redo (Ctrl+Y)',
-  'tool.duplicate': 'Duplicate',
-  'tool.delete': 'Delete',
-  'tool.moreTools': 'More Tools',
-  'canvas.grid': 'Grid',
-  'canvas.snap': 'Snap',
-  'canvas.guides': '{count} Guides',
-  'canvas.guidesHint': 'Drag from ruler = Guide',
-  'canvas.zoomIn': 'Zoom In',
-  'canvas.zoomOut': 'Zoom Out',
-  'canvas.zoomReset': 'Reset Zoom',
-  'canvas.zoomFit': 'Fit',
-  'canvas.gridSize': 'Grid:',
-  'layers.title': 'Layers',
-  'layers.noElements': 'No elements',
-  'layers.moveUp': 'Move Forward',
-  'layers.moveDown': 'Move Backward',
-  'layers.lock': 'Lock',
-  'layers.unlock': 'Unlock',
-  'layers.show': 'Show',
-  'layers.hide': 'Hide',
-  'props.title': 'Properties',
-  'props.selectHint': 'Select an element to edit its properties.',
-  'props.locked': 'Element is locked — unlock in Layers panel.',
-  'props.position': 'Position',
-  'props.rotation': 'Rotation',
-  'props.layer': 'Layer',
-  'props.layerFront': 'Bring to Front',
-  'props.layerBack': 'Send to Back',
-  'props.layerUp': 'Move Forward',
-  'props.layerDown': 'Move Backward',
-  'props.opacity': 'Opacity ({value}%)',
-  'props.font': 'Font',
-  'props.fontSize': 'Size',
-  'props.textAlign': 'Text Alignment',
-  'props.alignLeft': 'Left',
-  'props.alignCenter': 'Center',
-  'props.alignRight': 'Right',
-  'props.stroke': 'Stroke Color',
-  'props.strokeWidth': 'Stroke Width',
-  'props.background': 'Background',
-  'props.transparent': 'Transparent',
-  'props.cornerRadius': 'Corner Radius',
-  'props.offset': 'Offset',
-  'props.offsetAll': 'All equal',
-  'props.offsetTop': 'Top',
-  'props.offsetRight': 'Right',
-  'props.offsetBottom': 'Bottom',
-  'props.offsetLeft': 'Left',
-  'props.searchFont': 'Search font...',
-  'templates.title': 'Templates',
-  'templates.default': 'Default Templates',
-  'templates.my': 'My Templates',
-  'templates.noOwn': 'No custom templates saved yet.',
-  'templates.load': 'Load',
-  'templates.delete': 'Delete',
-  'templates.saveName': 'Template name:',
-  'templates.saved': 'Template saved!',
-  'printDialog.title': 'Print',
-  'printDialog.copies': 'Copies:',
-  'printDialog.cancel': 'Cancel',
-  'printDialog.print': 'Print {count}x',
-  'printDialog.printing': 'Printing...',
-  'printDialog.systemPrint': 'Via System',
-  'printDialog.notConnected': 'Printer not connected. Please connect first.',
-  'code.title': 'Insert Code',
-  'code.scan': 'Scan',
-  'code.search': 'Search code...',
-  'code.selected': 'Selected:',
-  'code.data': 'Content / Data',
-  'code.fields': 'Fields',
-  'code.scale': 'Size (Scale: {value}x)',
-  'code.scaleSmall': 'Small',
-  'code.scaleLarge': 'Large',
-  'code.colors': 'Colors',
-  'code.barColor': 'Code Color',
-  'code.bgColor': 'Background',
-  'code.name': 'Code Name',
-  'code.save': 'Save',
-  'code.cancel': 'Cancel',
-  'code.insert': 'Insert',
-  'code.insertNew': 'Insert New',
-  'code.replace': 'Replace',
-  'code.library': 'Library',
-  'code.recentlyCreated': 'Recently Created',
-  'code.saved': 'Saved',
-  'code.noSaved': 'No codes saved yet',
-  'settings.title': 'Settings',
-  'settings.general': 'General',
-  'settings.editor': 'Editor',
-  'settings.print': 'Print',
-  'settings.log': 'Log',
-  'settings.about': 'About',
-  'settings.appearance': 'Appearance',
-  'settings.light': 'Light',
-  'settings.dark': 'Dark',
-  'settings.system': 'System',
-  'settings.language': 'Language',
-  'settings.reset': 'Reset',
-  'settings.export': 'Export',
-  'settings.import': 'Import',
-  'settings.cancel': 'Cancel',
-  'settings.save': 'Save',
-  'color.transparent': 'Transparent',
-  'color.recent': 'Recent',
-  'fonts.bundled': 'Bundled',
-  'fonts.webSafe': 'Web Standard',
-  'fonts.system': 'System ({count})',
-  'fonts.loading': 'Loading system fonts...',
-  'general.cancel': 'Cancel',
-  'general.close': 'Close',
-  'general.mm': 'mm',
-  'scanner.title': 'Scan Code',
-  'scanner.starting': 'Starting camera...',
-  'scanner.detected': 'Code detected!',
-  'scanner.accept': 'Accept',
-  'scanner.cancel': 'Cancel',
-  'log.entries': 'Entries',
-  'log.search': 'Search...',
-  'log.clear': 'Clear',
-  'log.export': 'Export',
-  'log.showAll': 'Show all',
-}
-
-// ── French ──
-const fr: Translations = {
-  'app.title': 'P-Touch Editor',
-  'app.connectPrinter': 'Connecter imprimante',
-  'app.templates': 'Modèles',
-  'app.save': 'Enregistrer',
-  'app.print': 'Imprimer',
-  'app.settings': 'Paramètres',
-  'tool.text': 'Texte',
-  'tool.image': 'Image',
-  'tool.rect': 'Rectangle',
-  'tool.circle': 'Cercle',
-  'tool.line': 'Ligne',
-  'tool.freehand': 'Main libre',
-  'tool.undo': 'Annuler (Ctrl+Z)',
-  'tool.redo': 'Rétablir (Ctrl+Y)',
-  'tool.duplicate': 'Dupliquer',
-  'tool.delete': 'Supprimer',
-  'canvas.grid': 'Grille',
-  'canvas.snap': 'Aimanter',
-  'canvas.guides': '{count} Guides',
-  'layers.title': 'Calques',
-  'layers.noElements': 'Aucun élément',
-  'props.title': 'Propriétés',
-  'props.position': 'Position',
-  'props.rotation': 'Rotation',
-  'props.font': 'Police',
-  'props.fontSize': 'Taille',
-  'props.background': 'Arrière-plan',
-  'props.transparent': 'Transparent',
-  'templates.title': 'Modèles',
-  'settings.title': 'Paramètres',
-  'settings.general': 'Général',
-  'settings.editor': 'Éditeur',
-  'settings.appearance': 'Apparence',
-  'settings.light': 'Clair',
-  'settings.dark': 'Sombre',
-  'settings.system': 'Système',
-  'settings.language': 'Langue',
-  'general.cancel': 'Annuler',
-  'color.transparent': 'Transparent',
-}
-
-// ── Italian ──
-const it: Translations = {
-  'app.title': 'P-Touch Editor',
-  'app.connectPrinter': 'Collega stampante',
-  'app.templates': 'Modelli',
-  'app.save': 'Salva',
-  'app.print': 'Stampa',
-  'app.settings': 'Impostazioni',
-  'tool.text': 'Testo',
-  'tool.image': 'Immagine',
-  'tool.rect': 'Rettangolo',
-  'tool.circle': 'Cerchio',
-  'tool.line': 'Linea',
-  'tool.freehand': 'Mano libera',
-  'tool.undo': 'Annulla (Ctrl+Z)',
-  'tool.redo': 'Ripristina (Ctrl+Y)',
-  'tool.duplicate': 'Duplica',
-  'tool.delete': 'Elimina',
-  'canvas.grid': 'Griglia',
-  'canvas.snap': 'Agganciare',
-  'layers.title': 'Livelli',
-  'props.title': 'Proprietà',
-  'props.font': 'Carattere',
-  'props.background': 'Sfondo',
-  'props.transparent': 'Trasparente',
-  'templates.title': 'Modelli',
-  'settings.title': 'Impostazioni',
-  'settings.general': 'Generale',
-  'settings.appearance': 'Aspetto',
-  'settings.light': 'Chiaro',
-  'settings.dark': 'Scuro',
-  'settings.system': 'Sistema',
-  'settings.language': 'Lingua',
-  'general.cancel': 'Annulla',
-}
-
-// ── Spanish ──
-const es: Translations = {
-  'app.title': 'P-Touch Editor',
-  'app.connectPrinter': 'Conectar impresora',
-  'app.templates': 'Plantillas',
-  'app.save': 'Guardar',
-  'app.print': 'Imprimir',
-  'app.settings': 'Configuración',
-  'tool.text': 'Texto',
-  'tool.image': 'Imagen',
-  'tool.rect': 'Rectángulo',
-  'tool.circle': 'Círculo',
-  'tool.line': 'Línea',
-  'tool.freehand': 'Mano libre',
-  'tool.undo': 'Deshacer (Ctrl+Z)',
-  'tool.redo': 'Rehacer (Ctrl+Y)',
-  'tool.duplicate': 'Duplicar',
-  'tool.delete': 'Eliminar',
-  'canvas.grid': 'Cuadrícula',
-  'canvas.snap': 'Ajustar',
-  'layers.title': 'Capas',
-  'props.title': 'Propiedades',
-  'props.font': 'Fuente',
-  'props.background': 'Fondo',
-  'props.transparent': 'Transparente',
-  'settings.title': 'Configuración',
-  'settings.general': 'General',
-  'settings.appearance': 'Apariencia',
-  'settings.light': 'Claro',
-  'settings.dark': 'Oscuro',
-  'settings.system': 'Sistema',
-  'settings.language': 'Idioma',
-  'general.cancel': 'Cancelar',
-}
-
-// ── Portuguese ──
-const pt: Translations = {
-  'app.title': 'P-Touch Editor',
-  'app.connectPrinter': 'Conectar impressora',
-  'app.templates': 'Modelos',
-  'app.save': 'Salvar',
-  'app.print': 'Imprimir',
-  'app.settings': 'Configurações',
-  'tool.text': 'Texto',
-  'tool.image': 'Imagem',
-  'tool.undo': 'Desfazer (Ctrl+Z)',
-  'tool.redo': 'Refazer (Ctrl+Y)',
-  'tool.delete': 'Excluir',
-  'canvas.grid': 'Grade',
-  'layers.title': 'Camadas',
-  'props.title': 'Propriedades',
-  'settings.title': 'Configurações',
-  'settings.general': 'Geral',
-  'settings.language': 'Idioma',
-  'general.cancel': 'Cancelar',
-}
-
-// ── Japanese ──
-const ja: Translations = {
-  'app.title': 'P-Touch エディタ',
-  'app.connectPrinter': 'プリンター接続',
-  'app.templates': 'テンプレート',
-  'app.save': '保存',
-  'app.print': '印刷',
-  'app.settings': '設定',
-  'tool.text': 'テキスト',
-  'tool.image': '画像',
-  'tool.rect': '四角形',
-  'tool.circle': '円',
-  'tool.line': '線',
-  'tool.undo': '元に戻す (Ctrl+Z)',
-  'tool.redo': 'やり直し (Ctrl+Y)',
-  'tool.delete': '削除',
-  'canvas.grid': 'グリッド',
-  'canvas.snap': 'スナップ',
-  'layers.title': 'レイヤー',
-  'props.title': 'プロパティ',
-  'props.font': 'フォント',
-  'props.background': '背景',
-  'settings.title': '設定',
-  'settings.general': '一般',
-  'settings.appearance': '外観',
-  'settings.light': 'ライト',
-  'settings.dark': 'ダーク',
-  'settings.system': 'システム',
-  'settings.language': '言語',
-  'general.cancel': 'キャンセル',
-}
-
-const ALL_TRANSLATIONS: Record<Locale, Translations> = { de, en, fr, it, es, pt, ja }
-
 // ── Runtime ──
+const LOADERS: Record<Exclude<Locale, 'de'>, () => Promise<{ default: Translations }>> = {
+  en: () => import('./locales/en'),
+  fr: () => import('./locales/fr'),
+  it: () => import('./locales/it'),
+  es: () => import('./locales/es'),
+  pt: () => import('./locales/pt'),
+  nl: () => import('./locales/nl'),
+  ja: () => import('./locales/ja'),
+}
+const loaded: Partial<Record<Locale, Translations>> = { de }
+
 let currentLocale: Locale = 'de'
 const listeners: Set<() => void> = new Set()
 
-function detectBrowserLocale(): Locale {
-  const lang = navigator.language?.toLowerCase() ?? ''
-  if (lang.startsWith('de')) return 'de'
-  if (lang.startsWith('en')) return 'en'
-  if (lang.startsWith('fr')) return 'fr'
-  if (lang.startsWith('it')) return 'it'
-  if (lang.startsWith('es')) return 'es'
-  if (lang.startsWith('pt')) return 'pt'
-  if (lang.startsWith('ja')) return 'ja'
-  return 'de' // Fallback
+const isLocale = (value: string | null | undefined): value is Locale => !!value && value in LOCALE_NAMES
+
+async function load(locale: Locale): Promise<boolean> {
+  if (loaded[locale]) return true
+  try {
+    loaded[locale] = (await LOADERS[locale as Exclude<Locale, 'de'>]()).default
+    return true
+  } catch (err) {
+    logger.warn('app', `Sprache ${locale} konnte nicht geladen werden`, err)
+    return false
+  }
 }
 
-export function initLocale() {
-  const stored = localStorage.getItem(STORAGE_KEY) as Locale | null
-  if (stored && ALL_TRANSLATIONS[stored]) {
-    currentLocale = stored
-  } else {
-    currentLocale = detectBrowserLocale()
+/** The browser's language if the app speaks it, English otherwise */
+function detectBrowserLocale(): Locale {
+  for (const language of navigator.languages ?? [navigator.language]) {
+    const short = language?.slice(0, 2).toLowerCase()
+    if (isLocale(short)) return short
   }
+  return 'en'
+}
+
+/** Call before the first render, so the app does not start in the wrong language */
+export async function initLocale(): Promise<void> {
+  const stored = localStorage.getItem(STORAGE_KEY)
+  const wanted = isLocale(stored) ? stored : detectBrowserLocale()
+  if (await load(wanted)) currentLocale = wanted
+  document.documentElement.lang = currentLocale
   logger.info('app', `Sprache: ${LOCALE_NAMES[currentLocale]} (${currentLocale})`)
 }
 
@@ -721,14 +531,18 @@ export function getLocale(): Locale {
 }
 
 export function setLocale(locale: Locale) {
-  currentLocale = locale
   localStorage.setItem(STORAGE_KEY, locale)
-  logger.info('app', `Sprache geändert: ${LOCALE_NAMES[locale]}`)
-  listeners.forEach(fn => fn())
+  void load(locale).then((ok) => {
+    if (!ok) return
+    currentLocale = locale
+    document.documentElement.lang = locale
+    logger.info('app', `Sprache geändert: ${LOCALE_NAMES[locale]}`)
+    listeners.forEach(fn => fn())
+  })
 }
 
 export function t(key: string, params?: Record<string, string | number>): string {
-  let text = ALL_TRANSLATIONS[currentLocale]?.[key] ?? ALL_TRANSLATIONS.de[key] ?? key
+  let text = loaded[currentLocale]?.[key] ?? de[key] ?? key
   if (params) {
     for (const [k, v] of Object.entries(params)) {
       text = text.replace(`{${k}}`, String(v))

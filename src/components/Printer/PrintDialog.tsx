@@ -1,14 +1,15 @@
 import { useState, useEffect } from 'react'
 import type * as fabric from 'fabric'
-import { X, Printer, AlertTriangle, Info, Settings } from 'lucide-react'
+import { X, Printer, AlertTriangle, Info, Settings, Usb, Loader2 } from 'lucide-react'
 import type { LabelSize } from '../../types'
-import { mmToPx } from '../../lib/printer/labels'
+import { getPrintGeometry, isDieCutLabel, labelMatchesMedia, findLabelForMedia, type LoadedMedia } from '../../lib/printer/labels'
 import {
   exportCanvasForPrint,
   imageToMonochrome,
   generateRasterCommands,
 } from '../../lib/printer/raster'
-import { requestStatus, type PrinterStatusInfo } from '../../lib/printer/webusb'
+import type { PrinterStatusInfo, PrintResult } from '../../lib/printer/webusb'
+import { describeMedia, isNoMedia } from '../../lib/printer/describeMedia'
 import { systemPrint } from '../../lib/printer/systemPrint'
 import { networkPrint } from '../../lib/printer/networkPrint'
 import { useTranslation } from '../../hooks/useTranslation'
@@ -20,16 +21,29 @@ interface Props {
   labelSize: LabelSize
   currentLengthMm: number
   connected: boolean
-  device: USBDevice | null
-  onPrint: (data: Uint8Array) => Promise<void>
+  connecting: boolean
+  /** Connect to the printer (shows the browser's device chooser if none is paired) */
+  onConnect: () => void
+  /** Ask the printer for its status; null if it cannot be asked */
+  onCheckStatus: () => Promise<PrinterStatusInfo | null>
+  /** Print one label and wait for the printer's verdict */
+  onPrint: (data: Uint8Array, timeoutMs: number) => Promise<PrintResult>
+  /** Called after all copies were printed */
+  onPrinted: (copies: number) => void
   printMode: 'webusb' | 'system' | 'network'
   detectedModel?: string
   onOpenSettings: () => void
+  /** Switch the editor to another label (used when the loaded roll differs) */
+  onSelectLabel: (label: LabelSize) => void
 }
+
+// After a failed job the printer may keep its red light flashing.
+const CLEAR_ERROR_HINT = 'Blinkt die rote LED am Drucker weiter, den Drucker kurz aus- und wieder einschalten.'
 
 export function PrintDialog({
   onClose, canvas, labelSize, currentLengthMm,
-  connected, device, onPrint, printMode, detectedModel, onOpenSettings,
+  connected, connecting, onConnect, onCheckStatus, onPrint, onPrinted,
+  printMode, detectedModel, onOpenSettings, onSelectLabel,
 }: Props) {
   const { t } = useTranslation()
   const [copies, setCopies] = useState(1)
@@ -39,29 +53,42 @@ export function PrintDialog({
   const [printError, setPrintError] = useState<string | null>(null)
   const [printerStatus, setPrinterStatus] = useState<PrinterStatusInfo | null>(null)
 
-  // Ask the printer for its status (loaded media, errors) once per connection
+  // Ask the printer for its status (loaded roll, errors) once it is connected
   useEffect(() => {
-    if (!connected || !device) return
+    if (!connected || printMode !== 'webusb') return
     let cancelled = false
-    requestStatus(device)
-      .then(status => {
-        if (cancelled) return
-        setPrinterStatus(status)
-        setPrintError(status.hasError ? status.errorMessages.join(', ') : null)
-      })
-      .catch(() => { /* status is optional — printing works without it */ })
+    onCheckStatus().then(status => {
+      if (cancelled || !status) return
+      setPrinterStatus(status)
+      setPrintError(status.hasError ? status.errorMessages.join(', ') : null)
+    })
     return () => { cancelled = true }
-  }, [connected, device])
+  }, [connected, printMode, onCheckStatus])
 
-  const canPrint = printMode === 'system' || printMode === 'network' || (printMode === 'webusb' && connected)
+  // The roll in the printer, as far as the printer told us
+  const loadedMedia: LoadedMedia | null = printMode === 'webusb' && connected && printerStatus
+    ? { widthMm: printerStatus.mediaWidthMm, lengthMm: printerStatus.mediaLengthMm, type: printerStatus.mediaType }
+    : null
+  const noMedia = loadedMedia !== null && isNoMedia(loadedMedia)
+  // The printer refuses a job made for a different roll, so don't send one
+  const mediaMismatch = loadedMedia !== null && !noMedia && !labelMatchesMedia(labelSize, loadedMedia)
+  const matchingLabel = mediaMismatch && loadedMedia ? findLabelForMedia(loadedMedia) : undefined
+
+  const canPrint = printMode === 'system' || printMode === 'network'
+    || (printMode === 'webusb' && connected && !mediaMismatch && !noMedia)
 
   const buildRasterCommands = (c: fabric.Canvas) => {
-    const imageData = exportCanvasForPrint(c, labelSize.widthMm, mmToPx(currentLengthMm))
-    return generateRasterCommands(imageToMonochrome(imageData), {
-      labelWidthMm: labelSize.widthMm,
-      labelHeightMm: labelSize.heightMm,
-      printLengthMm: currentLengthMm,
-    })
+    const geometry = getPrintGeometry(labelSize, currentLengthMm)
+    const imageData = exportCanvasForPrint(c, geometry)
+    return {
+      commands: generateRasterCommands(imageToMonochrome(imageData), {
+        labelWidthMm: labelSize.widthMm,
+        labelLengthMm: isDieCutLabel(labelSize) ? labelSize.heightMm : null,
+        rasterLines: geometry.rasterLines,
+        feedMarginDots: geometry.feedMarginDots,
+      }),
+      rasterLines: geometry.rasterLines,
+    }
   }
 
   const handlePrint = async () => {
@@ -73,41 +100,40 @@ export function PrintDialog({
       return
     }
 
-    if (printMode === 'webusb' && !connected) return
+    if (printMode === 'webusb' && !canPrint) return
 
     setPrinting(true)
     setPrintError(null)
     try {
-      const commands = buildRasterCommands(canvas)
+      const { commands, rasterLines } = buildRasterCommands(canvas)
 
       // Network print mode
       if (printMode === 'network') {
         for (let i = 0; i < copies; i++) {
           await networkPrint(commands)
         }
+        onPrinted(copies)
         onClose()
         return
       }
 
-      // WebUSB print mode
+      // WebUSB print mode: one label at a time. The printer reports each one
+      // as finished or failed, and accepts nothing else until then.
+      const timeoutMs = 10000 + rasterLines * 10
       for (let i = 0; i < copies; i++) {
-        await onPrint(commands)
-      }
-
-      if (device) {
-        await new Promise(r => setTimeout(r, 500))
-        try {
-          const status = await requestStatus(device)
-          setPrinterStatus(status)
-          if (status.hasError) {
-            setPrintError('Druckerfehler: ' + status.errorMessages.join(', '))
-            return
-          }
-        } catch {
-          // No status after printing — assume the job went through
+        const result = await onPrint(commands, timeoutMs)
+        if (result.outcome === 'error') {
+          setPrinterStatus(result.status)
+          setPrintError(`Der Drucker hat den Auftrag abgelehnt: ${result.status.errorMessages.join(', ')}. ${CLEAR_ERROR_HINT}`)
+          return
+        }
+        if (result.outcome === 'unknown') {
+          setPrintError('Der Drucker hat den Druck nicht bestätigt. Bitte am Gerät prüfen, ob das Etikett gedruckt wurde.')
+          return
         }
       }
 
+      onPrinted(copies)
       onClose()
     } catch (err) {
       setPrintError(err instanceof Error ? err.message : t('printer.error'))
@@ -166,13 +192,36 @@ export function PrintDialog({
             </button>
           </div>
 
-          {/* Printer status from device */}
-          {printMode === 'webusb' && printerStatus && !printerStatus.hasError && (
+          {/* Roll loaded in the printer */}
+          {loadedMedia && !noMedia && !mediaMismatch && (
             <div className="flex items-center gap-2 text-sm text-blue-700 bg-blue-50 rounded-lg p-3">
               <Info size={16} className="shrink-0" />
-              <span>
-                {t('printDialog.media', { width: printerStatus.mediaWidthMm, type: printerStatus.mediaType === 'die-cut' ? t('printDialog.dieCut') : t('printDialog.continuous') })}
-              </span>
+              <span>{t('printDialog.loadedMedia', { media: describeMedia(loadedMedia, t) })}</span>
+            </div>
+          )}
+          {noMedia && (
+            <div className="flex items-center gap-2 text-sm text-red-700 bg-red-50 rounded-lg p-3">
+              <AlertTriangle size={16} className="shrink-0" />
+              <span>{t('printDialog.noMedia')}</span>
+            </div>
+          )}
+          {mediaMismatch && loadedMedia && (
+            <div className="flex items-start gap-2 text-sm text-red-700 bg-red-50 rounded-lg p-3">
+              <AlertTriangle size={16} className="shrink-0 mt-0.5" />
+              <div>
+                <p className="font-medium">{t('printDialog.mismatchTitle')}</p>
+                <p>{t('printDialog.mismatchLoaded', { media: describeMedia(loadedMedia, t) })}</p>
+                <p>{t('printDialog.mismatchSelected', { label: `${labelSize.name} — ${labelSize.description}` })}</p>
+                <p className="mt-1">{t('printDialog.mismatchHint')}</p>
+                {matchingLabel && (
+                  <button
+                    onClick={() => { onSelectLabel(matchingLabel); onClose() }}
+                    className="mt-2 px-3 py-1.5 rounded-lg bg-red-600 text-white text-xs font-medium hover:bg-red-700"
+                  >
+                    {t('printDialog.switchLabel', { label: matchingLabel.name })}
+                  </button>
+                )}
+              </div>
             </div>
           )}
 
@@ -188,14 +237,19 @@ export function PrintDialog({
             </div>
           )}
 
-          {/* Not connected warning for WebUSB mode */}
+          {/* Not connected: connect right here */}
           {printMode === 'webusb' && !connected && (
-            <div className="flex items-center gap-2 text-sm text-yellow-700 bg-yellow-50 rounded-lg p-3">
-              <AlertTriangle size={16} />
-              <div>
-                <p>{t('printDialog.notConnected')}</p>
-                <button onClick={onOpenSettings} className="text-blue-600 hover:underline text-xs mt-1">
-                  → {t('printer.configureInSettings')}
+            <div className="flex items-start gap-2 text-sm text-yellow-700 bg-yellow-50 rounded-lg p-3">
+              <AlertTriangle size={16} className="shrink-0 mt-0.5" />
+              <div className="flex-1">
+                <p>{t('printDialog.notConnectedHint')}</p>
+                <button
+                  onClick={onConnect}
+                  disabled={connecting}
+                  className="mt-2 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 disabled:opacity-60"
+                >
+                  {connecting ? <Loader2 size={14} className="animate-spin" /> : <Usb size={14} />}
+                  {connecting ? t('printer.connecting') : t('printer.connectGeneric')}
                 </button>
               </div>
             </div>

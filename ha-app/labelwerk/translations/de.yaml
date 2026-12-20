@@ -1,0 +1,9 @@
+configuration:
+  print_server:
+    name: "Druck-Server"
+    description: "Adresse einer anderen Installation dieses Editors, an der der Drucker angeschlossen ist, zum Beispiel der Docker-Container auf einem NAS: http://192.168.1.20:8080. Leer lassen, wenn der Drucker am Home-Assistant-Gerät selbst hängt."
+  direct_access:
+    name: "Direktzugriff ohne Anmeldung"
+    description: "Auch über den Port antworten, der unter «Netzwerk» eingestellt ist. Auf dieser Adresse gibt es keine Anmeldung: Jeder in deinem Netz kann den Editor öffnen, die Geräteliste lesen und drucken."
+network:
+  8080/tcp: "Weboberfläche (Direktzugriff, ohne Anmeldung)"

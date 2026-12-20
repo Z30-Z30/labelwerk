@@ -5,7 +5,7 @@ import { ColorPicker } from '../ui/ColorPicker'
 import { getFontsGrouped, loadSystemFonts, isLocalFontsSupported } from '../../lib/fonts'
 import { useTranslation } from '../../hooks/useTranslation'
 import { useCanvasRefresh, OBJECT_MODIFIED_EVENTS } from '../../hooks/useCanvasRefresh'
-import { createCodeImage, isCodeObject, isTextObject, objectKey } from '../../lib/canvas/objects'
+import { createCodeImage, isCodeObject, isLockedObject, isTextObject, objectKey } from '../../lib/canvas/objects'
 import { is2dCode } from '../../lib/barcode'
 import { logger } from '../../lib/logger'
 
@@ -95,7 +95,7 @@ export function PropertiesPanel({ canvas, selectedObject }: Props) {
     <div className="w-64 shrink-0 border-l border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-4 space-y-4 text-sm overflow-y-auto hidden lg:block">
       <h3 className="font-semibold text-gray-900">{t('props.title')}</h3>
 
-      {selectedObject.lockMovementX === true && selectedObject.lockMovementY === true && selectedObject.hasControls === false && (
+      {isLockedObject(selectedObject) && (
         <div className="text-xs text-amber-600 bg-amber-50 rounded-lg px-3 py-2">
           {t('props.locked')}
         </div>

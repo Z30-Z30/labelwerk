@@ -1,0 +1,9 @@
+configuration:
+  print_server:
+    name: "Printserver"
+    description: "Adres van een andere installatie van deze editor waaraan de printer is aangesloten, bijvoorbeeld de Docker-container op een NAS: http://192.168.1.20:8080. Laat leeg als de printer op het Home Assistant-apparaat zelf is aangesloten."
+  direct_access:
+    name: "Directe toegang zonder aanmelding"
+    description: "Antwoord ook op de poort die onder “Netwerk” is ingesteld. Op dit adres is er geen aanmelding: iedereen in je netwerk kan de editor openen, de apparatenlijst lezen en afdrukken."
+network:
+  8080/tcp: "Webinterface (directe toegang, zonder aanmelding)"

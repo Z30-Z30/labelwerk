@@ -77,7 +77,7 @@ export function CanvasControls({ grid, onGridChange, guides, onGuidesChange }: P
           <button
             onClick={() => onGuidesChange([])}
             className="text-red-400 hover:text-red-600 ml-1"
-            title="Alle Hilfslinien entfernen"
+            title={t('canvas.removeGuides')}
           >
             <X size={12} />
           </button>

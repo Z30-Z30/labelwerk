@@ -1,45 +1,43 @@
 /**
- * Brother QL-700 Raster Protocol implementation
- * Reference: pklaus/brother_ql + QL-700 Raster Command Reference
+ * Brother QL raster protocol (720-pin models: QL-500 … QL-820NWB)
+ * Reference: Brother "Raster Command Reference QL-500/550/560/570/580N/650TD/700"
+ * and pklaus/brother_ql.
  *
- * QL-700 specifics:
- * - DO NOT send mode_setting (1B 69 61) or compression (4D)
- * - Print head = 720 pixels = 90 bytes per raster line
- * - Raster data right-aligned for narrow labels
+ * - The QL-700 takes no mode switch (1B 69 61) and no compression command (4D)
+ * - Print head = 720 pins = 90 bytes per raster line
+ * - A raster line starts at the right-margin side of the head, so narrow
+ *   rolls occupy the first bits of each line
  * - Die-cut media = 0x0B, continuous = 0x0A
  */
 
 import type { Canvas } from 'fabric'
-import { mmToPx } from './labels'
+import type { PrintGeometry } from './labels'
 
 interface RasterOptions {
   labelWidthMm: number
-  labelHeightMm: number | null
-  printLengthMm: number
+  /** Label length in mm for die-cut labels, null for continuous tape */
+  labelLengthMm: number | null
+  rasterLines: number
+  feedMarginDots: number
 }
 
-// QL-700 print head
+// 720-pin print head
 const DEVICE_PX = 720
 const BYTES_PER_ROW = 90 // 720 / 8
 const INVALIDATE_BYTES = 200
 
-// Right-margin offset per label width (from brother_ql labels.py)
-const OFFSET_R: Record<number, number> = { 62: 12, 29: 6, 17: 0 }
-
 /**
  * Export the Fabric.js canvas for printing.
  *
- * Editor canvas: width = label length (display), height = label width (display)
- * Printer raster: each line across the 720px width, lines along the length
+ * Editor canvas: width = label length, height = roll width.
+ * Printer raster: each line runs across the roll, lines follow the length.
  *
- * We do a pixel-level transpose with bilinear scaling.
- * This avoids Canvas2D transform issues and devicePixelRatio problems.
+ * The canvas shows the whole label. Only the print area is sent: the printer
+ * cannot reach the outer 1.5 mm of the roll, nor the first and last 3 mm of a
+ * die-cut label, so those strips are cropped rather than squeezed — what is
+ * drawn at a position on screen is printed at that position on the label.
  */
-export function exportCanvasForPrint(
-  fabricCanvas: Canvas,
-  labelWidthMm: number,
-  printLengthPx: number,
-): ImageData {
+export function exportCanvasForPrint(fabricCanvas: Canvas, geometry: PrintGeometry): ImageData {
   // Deselect all objects to avoid printing selection handles
   const activeObj = fabricCanvas.getActiveObject()
   fabricCanvas.discardActiveObject()
@@ -60,38 +58,33 @@ export function exportCanvasForPrint(
     fabricCanvas.renderAll()
   }
 
-  // Destination: 720 x printLengthPx, white
+  const { tapeDots, firstPin, areaPins, widthOffsetDots, labelLengthDots, lengthOffsetDots, rasterLines } = geometry
+
+  // Destination: 720 x rasterLines, white
   const dstW = DEVICE_PX
-  const dstH = printLengthPx
-  const dst = new Uint8ClampedArray(dstW * dstH * 4)
+  const dst = new Uint8ClampedArray(dstW * rasterLines * 4)
   const dstPixels = new Uint32Array(dst.buffer)
   dstPixels.fill(0xffffffff)
 
-  // Right-alignment offset
-  const labelDots = mmToPx(labelWidthMm)
-  const offsetR = OFFSET_R[labelWidthMm] ?? 0
-  const xStart = DEVICE_PX - labelDots + offsetR
-  const xFirst = Math.max(xStart, 0) // labels wider than the print head are clipped
-  const xEnd = Math.min(xStart + labelDots, dstW)
-
-  // Transpose with nearest-neighbour scaling: dst(dx, dy) ← src(sy, sx)
-  // dx = across label width (0..719), maps to source Y
-  // dy = along label length (0..printLengthPx-1), maps to source X
-  const srcRowOffset = new Int32Array(Math.max(0, xEnd - xStart))
-  for (let dx = xFirst; dx < xEnd; dx++) {
-    const sy = Math.min(Math.floor(((dx - xStart) / labelDots) * srcH), srcH - 1)
-    srcRowOffset[dx - xStart] = sy * srcW
+  // Across the roll: raster bit → canvas row (nearest neighbour)
+  const srcRowOffset = new Int32Array(areaPins)
+  for (let i = 0; i < areaPins; i++) {
+    const sy = Math.min(Math.floor(((widthOffsetDots + i) / tapeDots) * srcH), srcH - 1)
+    srcRowOffset[i] = sy * srcW
   }
 
-  for (let dy = 0; dy < dstH; dy++) {
-    const sx = Math.min(Math.floor((dy / dstH) * srcW), srcW - 1)
-    const dstRow = dy * dstW
-    for (let dx = xFirst; dx < xEnd; dx++) {
-      dstPixels[dstRow + dx] = srcPixels[srcRowOffset[dx - xStart] + sx]
+  // Along the label: raster line → canvas column. Lines beyond the designed
+  // length (padding up to the printer's minimum length) stay white.
+  const contentLines = Math.min(rasterLines, labelLengthDots - lengthOffsetDots)
+  for (let line = 0; line < contentLines; line++) {
+    const sx = Math.min(Math.floor(((lengthOffsetDots + line) / labelLengthDots) * srcW), srcW - 1)
+    const dstRow = line * dstW + firstPin
+    for (let i = 0; i < areaPins; i++) {
+      dstPixels[dstRow + i] = srcPixels[srcRowOffset[i] + sx]
     }
   }
 
-  return new ImageData(dst, dstW, dstH)
+  return new ImageData(dst, dstW, rasterLines)
 }
 
 /**
@@ -126,16 +119,14 @@ export function imageToMonochrome(
 }
 
 /**
- * Generate the complete QL-700 raster command sequence.
+ * Generate the complete raster command sequence for one label.
  */
 export function generateRasterCommands(
   bitmap: Uint8Array,
   options: RasterOptions,
 ): Uint8Array {
-  const { labelWidthMm, labelHeightMm, printLengthMm } = options
-  const isContinuous = labelHeightMm === null
-  const printLengthPx = mmToPx(printLengthMm)
-  const feedMargin = isContinuous ? 35 : 0
+  const { labelWidthMm, labelLengthMm, rasterLines, feedMarginDots } = options
+  const isContinuous = labelLengthMm === null
 
   const header = [
     // 2. Initialize: ESC @
@@ -143,16 +134,18 @@ export function generateRasterCommands(
 
     // (QL-700: NO mode_setting, NO compression command)
 
-    // 3. Media & Quality: ESC i z
+    // 3. Print information: ESC i z
+    // The printer compares kind, width and length with the loaded roll and
+    // refuses the job (red LED) if they differ.
     0x1b, 0x69, 0x7a,
-    isContinuous ? 0xc6 : 0xce, // valid flags
+    isContinuous ? 0xc6 : 0xce, // valid flags: kind, width, (length,) quality, recover
     isContinuous ? 0x0a : 0x0b, // media type
     labelWidthMm & 0xff,
-    isContinuous ? 0x00 : (labelHeightMm & 0xff),
-    printLengthPx & 0xff,
-    (printLengthPx >> 8) & 0xff,
-    (printLengthPx >> 16) & 0xff,
-    (printLengthPx >> 24) & 0xff,
+    isContinuous ? 0x00 : (labelLengthMm & 0xff),
+    rasterLines & 0xff,
+    (rasterLines >> 8) & 0xff,
+    (rasterLines >> 16) & 0xff,
+    (rasterLines >> 24) & 0xff,
     0x00, // first page
     0x00, // reserved
 
@@ -166,20 +159,20 @@ export function generateRasterCommands(
     0x1b, 0x69, 0x4b, 0x08,
 
     // 7. Margins
-    0x1b, 0x69, 0x64, feedMargin & 0xff, (feedMargin >> 8) & 0xff,
+    0x1b, 0x69, 0x64, feedMarginDots & 0xff, (feedMarginDots >> 8) & 0xff,
   ]
 
   // One pre-sized buffer instead of pushing ~100k numbers one by one.
   const ROW_SIZE = 3 + BYTES_PER_ROW
-  const commands = new Uint8Array(INVALIDATE_BYTES + header.length + printLengthPx * ROW_SIZE + 1)
+  const commands = new Uint8Array(INVALIDATE_BYTES + header.length + rasterLines * ROW_SIZE + 1)
 
   // 1. Invalidate: 200 null bytes (the buffer is zero-initialised)
   let pos = INVALIDATE_BYTES
   commands.set(header, pos)
   pos += header.length
 
-  // 8. Raster data — 90 bytes per row (720px)
-  for (let y = 0; y < printLengthPx; y++) {
+  // 8. Raster data — 90 bytes per row (720 pins)
+  for (let y = 0; y < rasterLines; y++) {
     commands[pos] = 0x67
     commands[pos + 1] = 0x00
     commands[pos + 2] = BYTES_PER_ROW

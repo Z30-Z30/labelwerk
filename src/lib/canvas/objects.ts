@@ -14,6 +14,15 @@ export function isCodeObject(obj: fabric.FabricObject): boolean {
   return obj.barcodeType !== undefined || obj.barcodeData !== undefined
 }
 
+/**
+ * Did the user lock this element? A text that is being typed into is also
+ * immovable for the moment (Fabric sets the same flags) — that does not count.
+ */
+export function isLockedObject(obj: fabric.FabricObject): boolean {
+  if (isTextObject(obj) && obj.isEditing) return false
+  return obj.lockMovementX === true && obj.lockMovementY === true && obj.hasControls === false
+}
+
 /** Short human-readable name of an object (layer list, log). */
 export function getObjectLabel(obj: fabric.FabricObject, maxTextLength = 20): string {
   if (isTextObject(obj)) {
@@ -77,4 +86,40 @@ export async function createCodeImage(config: CodeImageConfig): Promise<fabric.F
     barcodeFieldValues: config.fieldValues,
   })
   return img
+}
+
+const NEW_OBJECT_MARGIN = 8
+
+/**
+ * Position a new object: centred on the label, but never hanging over the
+ * left or top edge. (An empty endless label is only as long as its minimum
+ * length, so a centred object can be wider than the label; the label then
+ * grows to the right to fit it.)
+ */
+export function placeNewObject(canvas: fabric.Canvas, obj: fabric.FabricObject): void {
+  canvas.centerObject(obj)
+  obj.setCoords()
+  const bounds = obj.getBoundingRect()
+  if (bounds.left < NEW_OBJECT_MARGIN) obj.set('left', obj.left + NEW_OBJECT_MARGIN - bounds.left)
+  if (bounds.top < 0) obj.set('top', obj.top - bounds.top)
+  obj.setCoords()
+}
+
+/** Add an object the user just created: placed on the label and selected. */
+export function addNewObject(canvas: fabric.Canvas, obj: fabric.FabricObject): void {
+  placeNewObject(canvas, obj)
+  canvas.add(obj)
+  obj.setCoords()
+  canvas.setActiveObject(obj)
+  canvas.renderAll()
+}
+
+/** Add a text field that is ready to be typed into: the placeholder is selected. */
+export function addTextbox(canvas: fabric.Canvas): fabric.Textbox {
+  const text = new fabric.Textbox('Text', { left: 0, top: 0, width: 150, fontSize: 20, fontFamily: 'Arial', fill: '#000000' })
+  addNewObject(canvas, text)
+  text.enterEditing()
+  text.selectAll()
+  canvas.renderAll()
+  return text
 }
