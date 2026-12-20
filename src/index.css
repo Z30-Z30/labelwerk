@@ -1,0 +1,103 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+body {
+  margin: 0;
+}
+
+#root {
+  width: 100%;
+  min-height: 100dvh;
+}
+
+/* Safe area for mobile bottom tabs */
+.safe-area-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0);
+}
+
+/* Mobile: add bottom padding so content isn't hidden behind fixed tabs */
+@media (max-width: 1023px) {
+  #root > div > .flex-1 {
+    padding-bottom: 44px;
+  }
+}
+
+/* Dark mode base styles */
+.dark {
+  color-scheme: dark;
+}
+
+/* Dark mode text readability */
+.dark .text-gray-900 { color: rgb(243 244 246) !important; }
+.dark .text-gray-800 { color: rgb(229 231 235) !important; }
+.dark .text-gray-700 { color: rgb(209 213 219) !important; }
+.dark .text-gray-600 { color: rgb(189 195 206) !important; }
+.dark .text-gray-500 { color: rgb(170 178 191) !important; }
+.dark .text-gray-400 { color: rgb(156 163 175) !important; }
+
+/* Dark mode form elements */
+.dark input, .dark select, .dark textarea {
+  background-color: rgb(31 41 55);
+  border-color: rgb(75 85 99);
+  color: rgb(229 231 235);
+}
+
+.dark input::placeholder {
+  color: rgb(120 130 145);
+}
+
+/* Dark mode buttons and borders */
+.dark .border-gray-300 { border-color: rgb(75 85 99) !important; }
+.dark .border-gray-200 { border-color: rgb(55 65 81) !important; }
+.dark .border-gray-100 { border-color: rgb(45 55 72) !important; }
+.dark .border-gray-50 { border-color: rgb(40 50 65) !important; }
+.dark .bg-gray-50 { background-color: rgb(26 32 44) !important; }
+.dark .bg-gray-100 { background-color: rgb(31 41 55) !important; }
+.dark .bg-white { background-color: rgb(30 37 50) !important; }
+.dark .hover\:bg-gray-50:hover { background-color: rgb(35 45 58) !important; }
+.dark .hover\:bg-gray-100:hover { background-color: rgb(40 50 65) !important; }
+
+/* Dark mode blue accents */
+.dark .bg-blue-50 { background-color: rgb(23 37 64) !important; }
+.dark .bg-blue-100 { background-color: rgb(28 47 74) !important; }
+.dark .text-blue-700 { color: rgb(96 165 250) !important; }
+.dark .text-blue-600 { color: rgb(96 165 250) !important; }
+.dark .text-blue-500 { color: rgb(120 180 255) !important; }
+.dark .border-blue-300 { border-color: rgb(59 130 246) !important; }
+
+/* Dark mode scrollbar */
+.dark ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.dark ::-webkit-scrollbar-track {
+  background: rgb(31 41 55);
+}
+.dark ::-webkit-scrollbar-thumb {
+  background: rgb(75 85 99);
+  border-radius: 4px;
+}
+
+/* Dark mode dialogs */
+.dark [class*="bg-white"] {
+  --tw-bg-opacity: 1;
+}
+
+/* Keep the label canvas always white */
+.dark .shadow-lg.border.bg-white {
+  background-color: white !important;
+}
+
+/* Dark mode popup/dialog backgrounds */
+.dark [class*="bg-black/40"] { background-color: rgba(0,0,0,0.6) !important; }
+.dark .shadow-xl.bg-white, .dark .rounded-xl.shadow-xl { background-color: rgb(30 37 50) !important; }
+
+/* Dark mode red/green/yellow/amber status colors */
+.dark .text-red-500 { color: rgb(248 113 113) !important; }
+.dark .text-red-700 { color: rgb(252 165 165) !important; }
+.dark .bg-red-50 { background-color: rgb(50 20 20) !important; }
+.dark .text-green-700 { color: rgb(134 239 172) !important; }
+.dark .bg-green-50 { background-color: rgb(15 40 20) !important; }
+.dark .text-amber-600 { color: rgb(251 191 36) !important; }
+.dark .bg-amber-50 { background-color: rgb(45 35 15) !important; }

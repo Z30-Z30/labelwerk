@@ -1,0 +1,107 @@
+/**
+ * Network Print Bridge Client
+ *
+ * Sends print data to a local print bridge server via HTTP.
+ * Used for Docker, VMs, Unraid where USB is passed through
+ * to a bridge server running alongside the web app.
+ *
+ * Bridge server API:
+ *   POST /print   — body: { data: base64, usbPath?: string }
+ *   GET  /status  — returns { connected: boolean, printer?: string }
+ *   GET  /health  — returns 200 if server is running
+ */
+
+import { logger } from '../logger'
+
+const STORAGE_KEY = 'ptouch-network-url'
+const USB_PATH_KEY = 'ptouch-usb-path'
+
+export function getNetworkUrl(): string {
+  return localStorage.getItem(STORAGE_KEY) ?? 'http://localhost:8765'
+}
+
+export function setNetworkUrl(url: string) {
+  localStorage.setItem(STORAGE_KEY, url)
+}
+
+export function getUsbPath(): string {
+  return localStorage.getItem(USB_PATH_KEY) ?? 'auto'
+}
+
+export function setUsbPath(path: string) {
+  localStorage.setItem(USB_PATH_KEY, path)
+}
+
+export async function testConnection(url?: string): Promise<{ ok: boolean; message: string }> {
+  const baseUrl = url ?? getNetworkUrl()
+  try {
+    const res = await fetch(`${baseUrl}/health`, { signal: AbortSignal.timeout(5000) })
+    if (res.ok) {
+      logger.info('print', `Print-Bridge erreichbar: ${baseUrl}`)
+      return { ok: true, message: 'OK' }
+    }
+    return { ok: false, message: `HTTP ${res.status}` }
+  } catch (err) {
+    logger.warn('print', `Print-Bridge nicht erreichbar: ${baseUrl}`, err)
+    return { ok: false, message: err instanceof Error ? err.message : 'Verbindungsfehler' }
+  }
+}
+
+export async function networkPrint(data: Uint8Array, url?: string, usbPath?: string): Promise<void> {
+  const baseUrl = url ?? getNetworkUrl()
+  const path = usbPath ?? getUsbPath()
+
+  // Convert Uint8Array to base64
+  const base64 = btoa(String.fromCharCode(...data))
+
+  logger.info('print', `Netzwerk-Druck an ${baseUrl} (${data.length} Bytes, USB: ${path})`)
+
+  const res = await fetch(`${baseUrl}/print`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ data: base64, usbPath: path }),
+    signal: AbortSignal.timeout(30000),
+  })
+
+  if (!res.ok) {
+    const body = await res.text().catch(() => '')
+    throw new Error(`Print-Bridge Fehler: HTTP ${res.status} — ${body}`)
+  }
+
+  logger.info('print', 'Netzwerk-Druckauftrag erfolgreich')
+}
+
+export interface DiscoveredDevice {
+  path: string
+  name: string
+  vendorId?: number
+  productId?: number
+  model?: string
+}
+
+export async function discoverDevices(url?: string): Promise<DiscoveredDevice[]> {
+  const baseUrl = url ?? getNetworkUrl()
+  try {
+    const res = await fetch(`${baseUrl}/devices`, { signal: AbortSignal.timeout(10000) })
+    if (res.ok) {
+      const data = await res.json()
+      logger.info('print', `${data.devices?.length ?? 0} Drucker gefunden via Bridge`, data)
+      return data.devices ?? []
+    }
+    return []
+  } catch (err) {
+    logger.warn('print', 'Gerätesuche fehlgeschlagen', err)
+    return []
+  }
+}
+
+export async function getNetworkStatus(url?: string): Promise<{ connected: boolean; printer?: string }> {
+  const baseUrl = url ?? getNetworkUrl()
+  try {
+    const res = await fetch(`${baseUrl}/status`, { signal: AbortSignal.timeout(5000) })
+    if (res.ok) return await res.json()
+    return { connected: false }
+  } catch {
+    return { connected: false }
+  }
+}

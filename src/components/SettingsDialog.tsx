@@ -1,0 +1,720 @@
+import { useState, useRef } from 'react'
+import { X, Settings, Info } from 'lucide-react'
+import { PRINTER_MODELS, type PrinterModel } from '../lib/printer/labels'
+import { getNetworkUrl, setNetworkUrl, getUsbPath, setUsbPath, testConnection, discoverDevices, type DiscoveredDevice } from '../lib/printer/networkPrint'
+import { UsbDeviceScanner } from './Printer/UsbDeviceScanner'
+import { LogViewer } from './LogViewer'
+import { LOCALE_NAMES, setLocale as setI18nLocale, getLocale, type Locale } from '../lib/i18n'
+import { useTranslation } from '../hooks/useTranslation'
+
+interface AppSettings {
+  language: string
+  autoSave: boolean
+  autoSaveInterval: number
+  showRulers: boolean
+  snapToObjects: boolean
+  defaultFontFamily: string
+  defaultFontSize: number
+  defaultBarColor: string
+  defaultBgColor: string
+  printMargin: number
+  printCopies: number
+  highQualityPrint: boolean
+  canvasZoom: number
+  gridSize: number
+  undoSteps: number
+}
+
+const DEFAULT_SETTINGS: AppSettings = {
+  language: 'de',
+  autoSave: true,
+  autoSaveInterval: 30,
+  showRulers: true,
+  snapToObjects: true,
+  defaultFontFamily: 'Arial',
+  defaultFontSize: 20,
+  defaultBarColor: '#000000',
+  defaultBgColor: '#ffffff',
+  printMargin: 0,
+  printCopies: 1,
+  highQualityPrint: false,
+  canvasZoom: 100,
+  gridSize: 20,
+  undoSteps: 50,
+}
+
+const STORAGE_KEY = 'ptouch-settings'
+
+export function loadSettings(): AppSettings {
+  try {
+    const stored = localStorage.getItem(STORAGE_KEY)
+    return stored ? { ...DEFAULT_SETTINGS, ...JSON.parse(stored) } : DEFAULT_SETTINGS
+  } catch { return DEFAULT_SETTINGS }
+}
+
+export function saveSettings(settings: AppSettings) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(settings))
+}
+
+const FONTS = ['Arial', 'Helvetica', 'Courier New', 'Georgia', 'Times New Roman', 'Verdana', 'Trebuchet MS', 'Impact', 'Comic Sans MS']
+const LANGUAGES = Object.entries(LOCALE_NAMES).map(([id, label]) => ({ id, label }))
+
+interface Props {
+  open: boolean
+  onClose: () => void
+  settings: AppSettings
+  onSettingsChange: (settings: AppSettings) => void
+  printer: PrinterModel
+  onPrinterChange: (printer: PrinterModel) => void
+  dark: boolean
+  darkPreference: 'light' | 'dark' | 'system'
+  onDarkPreferenceChange: (pref: 'light' | 'dark' | 'system') => void
+  printMode: 'webusb' | 'system' | 'network'
+  onPrintModeChange: (mode: 'webusb' | 'system' | 'network') => void
+  printerConnected: boolean
+  printerDetectedModel?: string
+  onPrinterConnect: () => void
+  onPrinterDisconnect: () => void
+  isWebUsbSupported: boolean
+  printerDevice: USBDevice | null
+}
+
+export function SettingsDialog({ open, onClose, settings, onSettingsChange, printer, onPrinterChange, dark, darkPreference, onDarkPreferenceChange, printMode, onPrintModeChange, printerConnected, printerDetectedModel, onPrinterConnect, onPrinterDisconnect, isWebUsbSupported, printerDevice }: Props) {
+  const { t } = useTranslation()
+  const [local, setLocal] = useState<AppSettings>(settings)
+  const [tab, setTab] = useState<'general' | 'printer' | 'editor' | 'print' | 'log' | 'about'>('general')
+  const importRef = useRef<HTMLInputElement>(null)
+
+  if (!open) return null
+
+  const update = <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => {
+    setLocal(s => ({ ...s, [key]: value }))
+  }
+
+  const handleSave = () => {
+    onSettingsChange(local)
+    saveSettings(local)
+    onClose()
+  }
+
+  const handleReset = () => {
+    setLocal(DEFAULT_SETTINGS)
+  }
+
+  const tabBtn = (id: typeof tab, label: string) => (
+    <button
+      onClick={() => setTab(id)}
+      className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
+        tab === id
+          ? 'border-blue-500 text-blue-600 dark:text-blue-400'
+          : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'
+      }`}
+    >
+      {label}
+    </button>
+  )
+
+  const label = 'text-sm font-medium text-gray-700 dark:text-gray-300'
+  const hint = 'text-xs text-gray-400 mt-0.5'
+  const input = 'w-full border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-2 text-sm bg-white dark:bg-gray-700'
+  const toggle = 'relative inline-flex h-5 w-9 items-center rounded-full transition-colors cursor-pointer'
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+      <div className={`bg-white dark:bg-gray-800 rounded-xl shadow-xl w-full max-h-[85vh] flex flex-col ${tab === 'log' ? 'max-w-4xl' : 'max-w-2xl'}`}>
+        {/* Header */}
+        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200 dark:border-gray-700 shrink-0">
+          <div className="flex items-center gap-2">
+            <Settings size={20} />
+            <h2 className="text-lg font-semibold">{t('settings.title')}</h2>
+          </div>
+          <button onClick={onClose} className="p-1 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700">
+            <X size={20} />
+          </button>
+        </div>
+
+        {/* Tabs */}
+        <div className="flex border-b border-gray-200 dark:border-gray-700 px-6 shrink-0">
+          {tabBtn('general', t('settings.general'))}
+          {tabBtn('printer', t('label.printer').replace(':', ''))}
+          {tabBtn('editor', t('settings.editor'))}
+          {tabBtn('print', t('settings.print'))}
+          {tabBtn('log', t('settings.log'))}
+          {tabBtn('about', t('settings.about'))}
+        </div>
+
+        {/* Content */}
+        <div className="flex-1 overflow-y-auto p-6 space-y-5">
+
+          {/* General */}
+          {tab === 'general' && (
+            <>
+              <div className="space-y-2">
+                <label className={label}>{t('settings.appearance')}</label>
+                <div className="flex gap-2">
+                  {([
+                    { id: 'light' as const, lbl: t('settings.light'), icon: '☀️' },
+                    { id: 'dark' as const, lbl: t('settings.dark'), icon: '🌙' },
+                    { id: 'system' as const, lbl: t('settings.system'), icon: '💻' },
+                  ]).map(opt => (
+                    <button
+                      key={opt.id}
+                      onClick={() => onDarkPreferenceChange(opt.id)}
+                      className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border text-sm font-medium transition-colors ${
+                        darkPreference === opt.id
+                          ? 'bg-blue-100 border-blue-300 text-blue-700 dark:bg-blue-900/30 dark:border-blue-500 dark:text-blue-400'
+                          : 'border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700'
+                      }`}
+                    >
+                      <span>{opt.icon}</span>
+                      <span>{opt.lbl}</span>
+                    </button>
+                  ))}
+                </div>
+                <p className={hint}>
+                  {darkPreference === 'system'
+                    ? t('settings.followsBrowser', { mode: dark ? t('settings.dark') : t('settings.light') })
+                    : darkPreference === 'dark' ? t('settings.alwaysDark') : t('settings.alwaysLight')}
+                </p>
+              </div>
+
+              <div className="space-y-1">
+                <label className={label}>{t('settings.language')}</label>
+                <select
+                  value={getLocale()}
+                  onChange={e => {
+                    setI18nLocale(e.target.value as Locale)
+                    update('language', e.target.value)
+                  }}
+                  className={input}
+                >
+                  {LANGUAGES.map(l => <option key={l.id} value={l.id}>{l.label}</option>)}
+                </select>
+                <p className={hint}>{t('settings.languageHint')}</p>
+              </div>
+
+              <div className="space-y-1">
+                <label className={label}>{t('settings.autoSave')}</label>
+                <div className="flex items-center justify-between">
+                  <span className="text-sm text-gray-600 dark:text-gray-400">{t('settings.autoSaveDesc')}</span>
+                  <button
+                    onClick={() => update('autoSave', !local.autoSave)}
+                    className={`${toggle} ${local.autoSave ? 'bg-blue-600' : 'bg-gray-300'}`}
+                  >
+                    <span className={`inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform ${local.autoSave ? 'translate-x-4.5' : 'translate-x-0.5'}`} />
+                  </button>
+                </div>
+                {local.autoSave && (
+                  <div className="flex items-center gap-2 mt-1">
+                    <span className="text-xs text-gray-500">{t('settings.autoSaveInterval')}</span>
+                    <input type="number" min={5} max={300} value={local.autoSaveInterval} onChange={e => update('autoSaveInterval', Number(e.target.value))} className="w-16 border border-gray-300 dark:border-gray-600 rounded px-2 py-1 text-xs bg-white dark:bg-gray-700" />
+                    <span className="text-xs text-gray-500">{t('settings.seconds')}</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-1">
+                <label className={label}>{t('settings.history')}</label>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm text-gray-600 dark:text-gray-400">{t('settings.undoSteps')}</span>
+                  <input type="number" min={10} max={200} value={local.undoSteps} onChange={e => update('undoSteps', Number(e.target.value))} className="w-16 border border-gray-300 dark:border-gray-600 rounded px-2 py-1 text-xs bg-white dark:bg-gray-700" />
+                </div>
+              </div>
+
+            </>
+          )}
+
+          {/* Printer Tab */}
+          {tab === 'printer' && (
+            <>
+              <div className="space-y-3">
+                <label className={label}>{t('label.printer')}</label>
+
+                {/* Print mode selection */}
+                <div className="space-y-1">
+                  <span className="text-xs text-gray-500">{t('printer.mode')}</span>
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => onPrintModeChange('webusb')}
+                      className={`flex-1 px-3 py-2 rounded-lg border text-xs font-medium text-center transition-colors ${
+                        printMode === 'webusb'
+                          ? 'bg-blue-100 border-blue-300 text-blue-700 dark:bg-blue-900/30 dark:border-blue-500 dark:text-blue-400'
+                          : 'border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700'
+                      }`}
+                    >
+                      🔌 {t('printer.modeWebusb')}
+                    </button>
+                    <button
+                      onClick={() => onPrintModeChange('system')}
+                      className={`flex-1 px-3 py-2 rounded-lg border text-xs font-medium text-center transition-colors ${
+                        printMode === 'system'
+                          ? 'bg-blue-100 border-blue-300 text-blue-700 dark:bg-blue-900/30 dark:border-blue-500 dark:text-blue-400'
+                          : 'border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700'
+                      }`}
+                    >
+                      🖥️ {t('printer.modeSystem')}
+                    </button>
+                    <button
+                      onClick={() => onPrintModeChange('network')}
+                      className={`flex-1 px-3 py-2 rounded-lg border text-xs font-medium text-center transition-colors ${
+                        printMode === 'network'
+                          ? 'bg-blue-100 border-blue-300 text-blue-700 dark:bg-blue-900/30 dark:border-blue-500 dark:text-blue-400'
+                          : 'border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700'
+                      }`}
+                    >
+                      🌐 {t('printer.modeNetwork')}
+                    </button>
+                  </div>
+                  <p className={hint}>
+                    {printMode === 'webusb' ? t('printer.modeWebusbHint') : printMode === 'system' ? t('printer.modeSystemHint') : t('printer.modeNetworkHint')}
+                  </p>
+                </div>
+
+                {/* WebUSB: Single unified scanner */}
+                {printMode === 'webusb' && (
+                  <div className="space-y-3 pt-2 border-t border-gray-100 dark:border-gray-700">
+                    <UsbDeviceScanner
+                      isSupported={isWebUsbSupported}
+                      activeDevice={printerConnected ? printerDevice : null}
+                      onSelect={async (device, model) => {
+                        if (model) onPrinterChange(model)
+                        onPrinterConnect()
+                      }}
+                    />
+                  </div>
+                )}
+
+                {/* System mode: hint */}
+                {printMode === 'system' && (
+                  <div className="pt-2 border-t border-gray-100 dark:border-gray-700">
+                    <p className="text-xs text-gray-500">ℹ️ {t('printer.driverRequired')}</p>
+                    <select
+                      value={printer.id}
+                      onChange={e => { const p = PRINTER_MODELS.find(m => m.id === e.target.value); if (p) onPrinterChange(p) }}
+                      className="w-full border border-gray-300 dark:border-gray-600 rounded px-2 py-1.5 text-xs bg-white dark:bg-gray-700 mt-2"
+                    >
+                      {PRINTER_MODELS.map(p => (
+                        <option key={p.id} value={p.id}>{p.name} (max {p.maxWidthMm}mm)</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {/* Network mode: Server URL + USB path */}
+                {printMode === 'network' && (
+                  <NetworkSettings printer={printer} onPrinterChange={onPrinterChange} />
+                )}
+              </div>
+            </>
+          )}
+
+          {/* Editor */}
+          {tab === 'editor' && (
+            <>
+              <div className="space-y-1">
+                <label className={label}>{t('settings.defaultFont')}</label>
+                <select value={local.defaultFontFamily} onChange={e => update('defaultFontFamily', e.target.value)} className={input}>
+                  {FONTS.map(f => <option key={f} value={f} style={{ fontFamily: f }}>{f}</option>)}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className={label}>{t('settings.defaultFontSize')}</label>
+                <input type="number" min={6} max={120} value={local.defaultFontSize} onChange={e => update('defaultFontSize', Number(e.target.value))} className={input} />
+              </div>
+
+              <div className="space-y-1">
+                <label className={label}>{t('settings.showRulers')}</label>
+                <div className="flex items-center justify-between">
+                  <span className="text-sm text-gray-600 dark:text-gray-400">{t('settings.showRulersDesc')}</span>
+                  <button
+                    onClick={() => update('showRulers', !local.showRulers)}
+                    className={`${toggle} ${local.showRulers ? 'bg-blue-600' : 'bg-gray-300'}`}
+                  >
+                    <span className={`inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform ${local.showRulers ? 'translate-x-4.5' : 'translate-x-0.5'}`} />
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label className={label}>{t('settings.snapToObjects')}</label>
+                <div className="flex items-center justify-between">
+                  <span className="text-sm text-gray-600 dark:text-gray-400">{t('settings.snapToObjectsDesc')}</span>
+                  <button
+                    onClick={() => update('snapToObjects', !local.snapToObjects)}
+                    className={`${toggle} ${local.snapToObjects ? 'bg-blue-600' : 'bg-gray-300'}`}
+                  >
+                    <span className={`inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform ${local.snapToObjects ? 'translate-x-4.5' : 'translate-x-0.5'}`} />
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label className={label}>{t('settings.defaultGridSize')}</label>
+                <div className="flex items-center gap-2">
+                  <input type="number" min={5} max={100} value={local.gridSize} onChange={e => update('gridSize', Number(e.target.value))} className="w-20 border border-gray-300 dark:border-gray-600 rounded px-2 py-1 text-sm bg-white dark:bg-gray-700" />
+                  <span className="text-sm text-gray-500">{t('settings.pixels')}</span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <label className={label}>{t('settings.defaultBarColor')}</label>
+                  <div className="flex items-center gap-2">
+                    <input type="color" value={local.defaultBarColor} onChange={e => update('defaultBarColor', e.target.value)} className="w-8 h-8 cursor-pointer rounded border-0 p-0" />
+                    <span className="text-xs font-mono text-gray-500">{local.defaultBarColor}</span>
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <label className={label}>{t('settings.defaultBgColor')}</label>
+                  <div className="flex items-center gap-2">
+                    <input type="color" value={local.defaultBgColor} onChange={e => update('defaultBgColor', e.target.value)} className="w-8 h-8 cursor-pointer rounded border-0 p-0" />
+                    <span className="text-xs font-mono text-gray-500">{local.defaultBgColor}</span>
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
+
+          {/* Print */}
+          {tab === 'print' && (
+            <>
+              <div className="space-y-1">
+                <label className={label}>{t('settings.defaultCopies')}</label>
+                <input type="number" min={1} max={99} value={local.printCopies} onChange={e => update('printCopies', Number(e.target.value))} className={input} />
+              </div>
+
+              <div className="space-y-1">
+                <label className={label}>{t('settings.printMargin')}</label>
+                <div className="flex items-center gap-2">
+                  <input type="number" min={0} max={20} value={local.printMargin} onChange={e => update('printMargin', Number(e.target.value))} className="w-20 border border-gray-300 dark:border-gray-600 rounded px-2 py-1 text-sm bg-white dark:bg-gray-700" />
+                  <span className="text-sm text-gray-500">mm</span>
+                </div>
+                <p className={hint}>{t('settings.printMarginHint')}</p>
+              </div>
+
+              <div className="space-y-1">
+                <label className={label}>{t('settings.highQuality')}</label>
+                <div className="flex items-center justify-between">
+                  <span className="text-sm text-gray-600 dark:text-gray-400">{t('settings.highQualityDesc')}</span>
+                  <button
+                    onClick={() => update('highQualityPrint', !local.highQualityPrint)}
+                    className={`${toggle} ${local.highQualityPrint ? 'bg-blue-600' : 'bg-gray-300'}`}
+                  >
+                    <span className={`inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform ${local.highQualityPrint ? 'translate-x-4.5' : 'translate-x-0.5'}`} />
+                  </button>
+                </div>
+                <p className={hint}>{t('settings.highQualityHint')}</p>
+              </div>
+
+              <div className="p-3 bg-blue-50 dark:bg-blue-900/20 rounded-lg text-sm text-blue-700 dark:text-blue-300">
+                {t('settings.printTip')}
+              </div>
+            </>
+          )}
+
+          {/* About */}
+          {tab === 'log' && (
+            <div className="h-96">
+              <LogViewer />
+            </div>
+          )}
+
+          {tab === 'about' && (
+            <div className="space-y-4">
+              <div className="flex items-center gap-3">
+                <div className="w-12 h-12 bg-blue-600 rounded-xl flex items-center justify-center text-white font-bold text-lg">PT</div>
+                <div>
+                  <h3 className="font-semibold text-lg">P-Touch Web Editor</h3>
+                  <p className="text-sm text-gray-500">{t('settings.aboutVersion')}</p>
+                </div>
+              </div>
+
+              <p className="text-sm text-gray-600 dark:text-gray-400">
+                {t('settings.aboutDesc')}
+              </p>
+
+              <div className="space-y-2 text-sm">
+                <div className="flex items-start gap-2">
+                  <Info size={14} className="mt-0.5 text-gray-400 shrink-0" />
+                  <span className="text-gray-600 dark:text-gray-400">{t('settings.aboutAllModels')}</span>
+                </div>
+                <div className="flex items-start gap-2">
+                  <Info size={14} className="mt-0.5 text-gray-400 shrink-0" />
+                  <span className="text-gray-600 dark:text-gray-400">{t('settings.aboutChrome')}</span>
+                </div>
+                <div className="flex items-start gap-2">
+                  <Info size={14} className="mt-0.5 text-gray-400 shrink-0" />
+                  <span className="text-gray-600 dark:text-gray-400">{t('settings.aboutMobile')}</span>
+                </div>
+                <div className="flex items-start gap-2">
+                  <Info size={14} className="mt-0.5 text-gray-400 shrink-0" />
+                  <span className="text-gray-600 dark:text-gray-400">{t('settings.aboutLocal')}</span>
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-gray-200 dark:border-gray-700">
+                <h4 className="font-medium text-sm mb-2">{t('settings.shortcuts')}</h4>
+                <div className="grid grid-cols-2 gap-1 text-xs">
+                  {[
+                    ['Ctrl+Z', 'Rückgängig'],
+                    ['Ctrl+Y', 'Wiederherstellen'],
+                    ['Ctrl+C', 'Kopieren'],
+                    ['Ctrl+V', 'Einfügen'],
+                    ['Ctrl+X', 'Ausschneiden'],
+                    ['Ctrl+D', 'Duplizieren'],
+                    ['Ctrl+A', 'Alles auswählen'],
+                    ['Delete', 'Löschen'],
+                    ['Pfeiltasten', 'Verschieben (1px)'],
+                    ['Shift+Pfeiltasten', 'Verschieben (10px)'],
+                    ['Escape', 'Auswahl aufheben'],
+                    ['Ctrl+Scroll', 'Zoom'],
+                  ].map(([key, desc]) => (
+                    <div key={key} className="flex justify-between py-0.5">
+                      <kbd className="px-1.5 py-0.5 bg-gray-100 dark:bg-gray-700 rounded text-xs font-mono">{key}</kbd>
+                      <span className="text-gray-500">{desc}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-gray-200 dark:border-gray-700">
+                <h4 className="font-medium text-sm mb-2">{t('settings.storage')}</h4>
+                <button
+                  onClick={() => {
+                    if (confirm(t('settings.clearConfirm'))) {
+                      localStorage.clear()
+                      alert(t('settings.clearDone'))
+                      location.reload()
+                    }
+                  }}
+                  className="px-3 py-1.5 text-sm font-medium rounded-lg border border-red-300 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20"
+                >
+                  {t('settings.clearAll')}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Footer */}
+        {tab !== 'about' && (
+          <div className="flex justify-between px-6 py-4 border-t border-gray-200 dark:border-gray-700 shrink-0">
+            <div className="flex gap-2">
+              <button onClick={handleReset} className="px-3 py-2 text-sm font-medium rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700">
+                {t('settings.reset')}
+              </button>
+              <button
+                onClick={() => {
+                  const json = JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), settings: local, printer: printer.id }, null, 2)
+                  const blob = new Blob([json], { type: 'application/json' })
+                  const url = URL.createObjectURL(blob)
+                  const a = document.createElement('a')
+                  a.href = url
+                  a.download = `ptouch-settings-${new Date().toISOString().slice(0, 10)}.json`
+                  a.click()
+                  URL.revokeObjectURL(url)
+                }}
+                className="px-3 py-2 text-sm font-medium rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700"
+                title={t('settings.export')}
+              >
+                {t('settings.export')}
+              </button>
+              <button
+                onClick={() => importRef.current?.click()}
+                className="px-3 py-2 text-sm font-medium rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700"
+                title={t('settings.import')}
+              >
+                {t('settings.import')}
+              </button>
+            </div>
+            <div className="flex gap-3">
+              <button onClick={onClose} className="px-4 py-2 text-sm font-medium rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700">
+                {t('settings.cancel')}
+              </button>
+              <button onClick={handleSave} className="px-4 py-2 text-sm font-medium rounded-lg bg-blue-600 text-white hover:bg-blue-700">
+                {t('settings.save')}
+              </button>
+            </div>
+          </div>
+        )}
+
+        <input
+          ref={importRef}
+          type="file"
+          accept=".json"
+          className="hidden"
+          onChange={e => {
+            const file = e.target.files?.[0]
+            if (!file) return
+            const reader = new FileReader()
+            reader.onload = ev => {
+              try {
+                const data = JSON.parse(ev.target?.result as string)
+                const imported = data.settings ?? data
+                setLocal({ ...DEFAULT_SETTINGS, ...imported })
+                if (data.printer) {
+                  const p = PRINTER_MODELS.find(m => m.id === data.printer)
+                  if (p) onPrinterChange(p)
+                }
+                alert(t('settings.settingsImported'))
+              } catch {
+                alert(t('settings.importFailed'))
+              }
+            }
+            reader.readAsText(file)
+            e.target.value = ''
+          }}
+        />
+      </div>
+    </div>
+  )
+}
+
+// Network settings sub-component (must be defined before SettingsDialog uses it)
+function NetworkSettings({ printer, onPrinterChange }: { printer: PrinterModel; onPrinterChange: (p: PrinterModel) => void }) {
+  const { t } = useTranslation()
+  const [url, setUrl] = useState(getNetworkUrl())
+  const [path, setPath] = useState(getUsbPath())
+  const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null)
+  const [testing, setTesting] = useState(false)
+  const [devices, setDevices] = useState<DiscoveredDevice[]>([])
+  const [searching, setSearching] = useState(false)
+
+  const handleTest = async () => {
+    setTesting(true)
+    setTestResult(null)
+    setNetworkUrl(url)
+    setUsbPath(path)
+    const result = await testConnection(url)
+    setTestResult(result)
+    setTesting(false)
+  }
+
+  const handleSearch = async () => {
+    setSearching(true)
+    setDevices([])
+    setNetworkUrl(url)
+    const found = await discoverDevices(url)
+    setDevices(found)
+    setSearching(false)
+  }
+
+  const handleSaveUrl = () => {
+    setNetworkUrl(url)
+    setUsbPath(path)
+  }
+
+  const selectDevice = (dev: DiscoveredDevice) => {
+    setPath(dev.path)
+    setUsbPath(dev.path)
+    // Try to match printer model
+    if (dev.productId) {
+      const match = PRINTER_MODELS.find(p => p.usbProductIds.includes(dev.productId!))
+      if (match) onPrinterChange(match)
+    }
+  }
+
+  return (
+    <div className="pt-2 border-t border-gray-100 dark:border-gray-700 space-y-3">
+      {/* Server URL */}
+      <div className="space-y-1">
+        <span className="text-xs text-gray-500">{t('printer.networkUrl')}</span>
+        <input
+          type="text"
+          value={url}
+          onChange={e => setUrl(e.target.value)}
+          onBlur={handleSaveUrl}
+          placeholder="http://localhost:8765"
+          className="w-full border border-gray-300 dark:border-gray-600 rounded px-2 py-1.5 text-xs bg-white dark:bg-gray-700 font-mono"
+        />
+        <p className="text-xs text-gray-400">{t('printer.networkUrlHint')}</p>
+      </div>
+
+      {/* Test + Search buttons */}
+      <div className="flex items-center gap-2 flex-wrap">
+        <button
+          onClick={handleTest}
+          disabled={testing}
+          className="px-3 py-1.5 text-xs font-medium rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50"
+        >
+          {testing ? '...' : t('printer.networkTest')}
+        </button>
+        <button
+          onClick={handleSearch}
+          disabled={searching}
+          className="px-3 py-1.5 text-xs font-medium rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50"
+        >
+          {searching ? t('printer.searching') : `🔍 ${t('printer.searchDevices')}`}
+        </button>
+        {testResult && (
+          <span className={`text-xs font-medium ${testResult.ok ? 'text-green-600' : 'text-red-500'}`}>
+            {testResult.ok ? `✓ ${t('printer.networkOk')}` : `✗ ${testResult.message}`}
+          </span>
+        )}
+      </div>
+
+      {/* Discovered devices */}
+      {devices.length > 0 && (
+        <div className="border border-gray-200 dark:border-gray-600 rounded-lg overflow-hidden">
+          <div className="px-2 py-1 bg-green-50 dark:bg-green-900/20 text-xs font-medium text-green-700 dark:text-green-400">
+            {t('printer.devicesFound', { count: devices.length })}
+          </div>
+          {devices.map((dev, i) => (
+            <div key={i} className="flex items-center justify-between px-2 py-1.5 border-t border-gray-100 dark:border-gray-700 text-xs">
+              <div className="min-w-0 flex-1">
+                <div className="font-medium truncate">{dev.name || dev.path}</div>
+                <div className="text-gray-400 font-mono truncate">{dev.path}{dev.model ? ` — ${dev.model}` : ''}</div>
+              </div>
+              <button
+                onClick={() => selectDevice(dev)}
+                className="ml-2 px-2 py-1 rounded bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 shrink-0"
+              >
+                {t('printer.selectDevice')}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      {!searching && devices.length === 0 && testResult?.ok && (
+        <p className="text-xs text-gray-400">{t('printer.noDevicesFound')}</p>
+      )}
+      {!testResult?.ok && !searching && devices.length === 0 && (
+        <p className="text-xs text-gray-400">💡 {t('printer.bridgeRequired')}</p>
+      )}
+
+      {/* USB Device Path */}
+      <div className="space-y-1">
+        <span className="text-xs text-gray-500">{t('printer.usbPath')}</span>
+        <input
+          type="text"
+          value={path}
+          onChange={e => setPath(e.target.value)}
+          onBlur={handleSaveUrl}
+          placeholder="/dev/usb/lp0"
+          className="w-full border border-gray-300 dark:border-gray-600 rounded px-2 py-1.5 text-xs bg-white dark:bg-gray-700 font-mono"
+        />
+        <p className="text-xs text-gray-400">{t('printer.usbPathHint')}</p>
+      </div>
+
+      {/* Model */}
+      <select
+        value={printer.id}
+        onChange={e => { const p = PRINTER_MODELS.find(m => m.id === e.target.value); if (p) onPrinterChange(p) }}
+        className="w-full border border-gray-300 dark:border-gray-600 rounded px-2 py-1.5 text-xs bg-white dark:bg-gray-700"
+      >
+        {PRINTER_MODELS.map(p => (
+          <option key={p.id} value={p.id}>{p.name} (max {p.maxWidthMm}mm)</option>
+        ))}
+      </select>
+
+      {/* Docker hint */}
+      <div className="text-xs text-gray-400 bg-gray-50 dark:bg-gray-900 rounded p-2 font-mono">
+        <p className="font-sans mb-1">🐳 {t('printer.dockerHint')}</p>
+        <code>docker run -d --device=/dev/usb/lp0 \<br/>  -p 8765:8765 ptouch-bridge</code>
+      </div>
+    </div>
+  )
+}
+
+export type { AppSettings }
