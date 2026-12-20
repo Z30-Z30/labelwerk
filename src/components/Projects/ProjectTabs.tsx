@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Plus, X, FolderOpen, Check, Loader2 } from 'lucide-react'
+import { Plus, X, FolderOpen, Check, Loader2, Settings } from 'lucide-react'
 import type { ProjectTab } from '../../hooks/useProjects'
 import { useTranslation } from '../../hooks/useTranslation'
 
@@ -13,10 +13,12 @@ interface Props {
   onNew: () => void
   onRename: (id: string, name: string) => void
   onOpenBrowser: () => void
+  /** Small screens have no header: the settings are reached from here */
+  onOpenSettings: () => void
 }
 
 /** The open labels as tabs, with "all labels" on the left and "new" after the last tab. */
-export function ProjectTabs({ tabs, activeId, unsaved, onSelect, onClose, onNew, onRename, onOpenBrowser }: Props) {
+export function ProjectTabs({ tabs, activeId, unsaved, onSelect, onClose, onNew, onRename, onOpenBrowser, onOpenSettings }: Props) {
   const { t } = useTranslation()
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null)
   const activeTabRef = useRef<HTMLDivElement>(null)
@@ -43,7 +45,7 @@ export function ProjectTabs({ tabs, activeId, unsaved, onSelect, onClose, onNew,
       </button>
       <div className="shrink-0 self-stretch w-px my-1.5 mr-1 bg-gray-300" />
 
-      <div className="flex items-end gap-0.5 min-w-0 overflow-x-auto" role="tablist">
+      <div className="flex items-end gap-0.5 min-w-0 pb-px -mb-px overflow-x-auto overflow-y-hidden max-lg:[scrollbar-width:none]" role="tablist">
         {tabs.map(tab => {
           const active = tab.id === activeId
           const editing = renaming?.id === tab.id
@@ -115,6 +117,15 @@ export function ProjectTabs({ tabs, activeId, unsaved, onSelect, onClose, onNew,
           ? <><Loader2 size={12} className="animate-spin" /> {t('projects.saving')}</>
           : <><Check size={12} className="text-green-600" /> {t('projects.saved')}</>}
       </div>
+
+      <button
+        onClick={onOpenSettings}
+        className="lg:hidden shrink-0 ml-auto md:ml-2 mb-1 p-1.5 rounded-lg text-gray-600 hover:bg-gray-50"
+        title={t('app.settings')}
+        aria-label={t('app.settings')}
+      >
+        <Settings size={18} />
+      </button>
     </div>
   )
 }

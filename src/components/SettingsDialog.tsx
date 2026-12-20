@@ -1,7 +1,7 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import { X, Settings, Info } from 'lucide-react'
 import { PRINTER_MODELS, type PrinterModel } from '../lib/printer/labels'
-import { getNetworkUrl, setNetworkUrl, getUsbPath, setUsbPath, testConnection, discoverDevices, type DiscoveredDevice } from '../lib/printer/networkPrint'
+import { getNetworkUrl, setNetworkUrl, getUsbPath, setUsbPath, testConnection, discoverDevices, readPrinterSettings, writePrinterSettings, type DiscoveredDevice } from '../lib/printer/networkPrint'
 import { UsbDeviceScanner } from './Printer/UsbDeviceScanner'
 import { LogViewer } from './LogViewer'
 import { LOCALE_NAMES, setLocale as setI18nLocale, getLocale, type Locale } from '../lib/i18n'
@@ -52,7 +52,7 @@ export function SettingsDialog({ onClose, settings, onSettingsChange, printer, o
   const tabBtn = (id: typeof tab, label: string) => (
     <button
       onClick={() => setTab(id)}
-      className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
+      className={`shrink-0 whitespace-nowrap px-3 sm:px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
         tab === id
           ? 'border-blue-500 text-blue-600 dark:text-blue-400'
           : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'
@@ -68,10 +68,10 @@ export function SettingsDialog({ onClose, settings, onSettingsChange, printer, o
   const toggle = 'relative inline-flex h-5 w-9 items-center rounded-full transition-colors cursor-pointer'
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className={`bg-white dark:bg-gray-800 rounded-xl shadow-xl w-full max-h-[85vh] flex flex-col ${tab === 'log' ? 'max-w-4xl' : 'max-w-2xl'}`}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-2 sm:p-4">
+      <div className={`bg-white dark:bg-gray-800 rounded-xl shadow-xl w-full max-h-[94dvh] sm:max-h-[85dvh] flex flex-col ${tab === 'log' ? 'max-w-4xl' : 'max-w-2xl'}`}>
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200 dark:border-gray-700 shrink-0">
+        <div className="flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 border-b border-gray-200 dark:border-gray-700 shrink-0">
           <div className="flex items-center gap-2">
             <Settings size={20} />
             <h2 className="text-lg font-semibold">{t('settings.title')}</h2>
@@ -82,7 +82,7 @@ export function SettingsDialog({ onClose, settings, onSettingsChange, printer, o
         </div>
 
         {/* Tabs */}
-        <div className="flex border-b border-gray-200 dark:border-gray-700 px-6 shrink-0">
+        <div className="flex border-b border-gray-200 dark:border-gray-700 px-1 sm:px-6 shrink-0 overflow-x-auto overflow-y-hidden [scrollbar-width:none]">
           {tabBtn('general', t('settings.general'))}
           {tabBtn('printer', t('label.printer').replace(':', ''))}
           {tabBtn('editor', t('settings.editor'))}
@@ -92,7 +92,7 @@ export function SettingsDialog({ onClose, settings, onSettingsChange, printer, o
         </div>
 
         {/* Content */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-5">
+        <div className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-5">
 
           {/* General */}
           {tab === 'general' && (
@@ -448,8 +448,8 @@ export function SettingsDialog({ onClose, settings, onSettingsChange, printer, o
 
         {/* Footer */}
         {tab !== 'about' && (
-          <div className="flex justify-between px-6 py-4 border-t border-gray-200 dark:border-gray-700 shrink-0">
-            <div className="flex gap-2">
+          <div className="flex flex-wrap justify-between gap-2 px-3 sm:px-6 py-3 sm:py-4 border-t border-gray-200 dark:border-gray-700 shrink-0">
+            <div className="flex flex-wrap gap-2">
               <button onClick={handleReset} className="px-3 py-2 text-sm font-medium rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700">
                 {t('settings.reset')}
               </button>
@@ -477,7 +477,7 @@ export function SettingsDialog({ onClose, settings, onSettingsChange, printer, o
                 {t('settings.import')}
               </button>
             </div>
-            <div className="flex gap-3">
+            <div className="flex gap-2 sm:gap-3 ml-auto">
               <button onClick={onClose} className="px-4 py-2 text-sm font-medium rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700">
                 {t('settings.cancel')}
               </button>
@@ -516,6 +516,87 @@ export function SettingsDialog({ onClose, settings, onSettingsChange, printer, o
           }}
         />
       </div>
+    </div>
+  )
+}
+
+type AutoOffState =
+  | { status: 'reading' }
+  | { status: 'ready'; stored: number; choices: number[] }
+  | { status: 'failed'; message: string }
+
+/** When the printer switches itself off: a setting the printer itself keeps */
+function AutoPowerOff() {
+  const { t } = useTranslation()
+  const [state, setState] = useState<AutoOffState>({ status: 'reading' })
+  const [attempt, setAttempt] = useState(0)
+  const [chosen, setChosen] = useState<number | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [saved, setSaved] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    readPrinterSettings()
+      .then((settings) => { if (!cancelled) setState({ status: 'ready', stored: settings.autoPowerOff, choices: settings.autoPowerOffChoices }) })
+      .catch((error: unknown) => { if (!cancelled) setState({ status: 'failed', message: error instanceof Error ? error.message : String(error) }) })
+    return () => { cancelled = true }
+  }, [attempt])
+
+  const retry = () => { setState({ status: 'reading' }); setAttempt(n => n + 1) }
+
+  const save = async () => {
+    if (state.status !== 'ready' || chosen === null) return
+    setSaving(true)
+    try {
+      const settings = await writePrinterSettings(chosen)
+      setState({ status: 'ready', stored: settings.autoPowerOff, choices: settings.autoPowerOffChoices })
+      setChosen(null)
+      setSaved(true)
+    } catch (error) {
+      setState({ status: 'failed', message: error instanceof Error ? error.message : String(error) })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const label = (minutes: number) => (minutes === 0 ? t('printer.autoOffNever') : t('printer.autoOffMinutes', { count: minutes }))
+
+  return (
+    <div className="space-y-1">
+      <span className="text-xs text-gray-500">{t('printer.autoOff')}</span>
+      {state.status === 'reading' && <p className="text-xs text-gray-400" role="status">{t('printer.autoOffReading')}</p>}
+      {state.status === 'failed' && (
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-xs text-red-500" role="alert">{state.message}</span>
+          <button onClick={retry} className="px-2 py-1 text-xs font-medium rounded border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700">
+            {t('printer.autoOffRetry')}
+          </button>
+        </div>
+      )}
+      {state.status === 'ready' && (
+        <div className="flex items-center gap-2 flex-wrap">
+          <select
+            value={chosen ?? state.stored}
+            onChange={e => { setChosen(Number(e.target.value) === state.stored ? null : Number(e.target.value)); setSaved(false) }}
+            disabled={saving}
+            aria-label={t('printer.autoOff')}
+            className="flex-1 min-w-0 border border-gray-300 dark:border-gray-600 rounded px-2 py-1.5 text-xs bg-white dark:bg-gray-700"
+          >
+            {[...new Set([...state.choices, state.stored])].sort((a, b) => a - b).map(minutes => (
+              <option key={minutes} value={minutes}>{label(minutes)}</option>
+            ))}
+          </select>
+          <button
+            onClick={save}
+            disabled={chosen === null || saving}
+            className="px-3 py-1.5 text-xs font-medium rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50"
+          >
+            {saving ? '...' : t('printer.autoOffSave')}
+          </button>
+          {saved && <span className="text-xs font-medium text-green-600" role="status">✓ {t('printer.autoOffSaved')}</span>}
+        </div>
+      )}
+      <p className="text-xs text-gray-400">{t('printer.autoOffHint')}</p>
     </div>
   )
 }
@@ -656,6 +737,8 @@ function NetworkSettings({ printer, onPrinterChange }: { printer: PrinterModel; 
           <option key={p.id} value={p.id}>{p.name} (max {p.maxWidthMm}mm)</option>
         ))}
       </select>
+
+      <AutoPowerOff />
 
       {/* Docker hint */}
       <div className="text-xs text-gray-400 bg-gray-50 dark:bg-gray-900 rounded p-2 font-mono">

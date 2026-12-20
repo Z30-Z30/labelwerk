@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useCallback, type ReactNode } from 'react'
 import * as fabric from 'fabric'
 import type { LabelSize } from '../../types'
 import { DISPLAY_SCALE, mmToPx, pxToMm } from '../../lib/printer/labels'
@@ -28,6 +28,9 @@ const MAX_ZOOM = 4
 const MAX_FIT_ZOOM = 2
 const QUICK_START_HEIGHT = 110
 
+// Large enough for a finger on touch screens, compact with a mouse
+const zoomButton = 'p-2 lg:p-1 rounded hover:bg-gray-100'
+
 function clampZoom(z: number): number {
   return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.round(z * 100) / 100))
 }
@@ -45,6 +48,9 @@ export function LabelCanvas({ labelSize, onCanvasReady, onSelectionChange, onLen
   const [workspace, setWorkspace] = useState({ width: 0, height: 0 })
   const zoomRef = useRef(1)
   const containerRef = useRef<HTMLDivElement>(null)
+  const labelBoxRef = useRef<HTMLDivElement>(null)
+  // The spot of the label that has to stay where it is on screen while the zoom changes
+  const zoomAnchorRef = useRef<{ x: number; y: number; clientX: number; clientY: number } | null>(null)
   const canvasFrameRef = useRef<HTMLDivElement>(null)
   const [grid, setGrid] = useState<GridSettings>({ visible: false, snap: false, size: 20 })
   const [guides, setGuides] = useState<Guide[]>([])
@@ -358,7 +364,8 @@ export function LabelCanvas({ labelSize, onCanvasReady, onSelectionChange, onLen
     // Room for the size text and the quick start under the label. Reserved
     // above as well (the label is centred) and always, so that adding the
     // first element neither moves nor rescales the label.
-    const reserved = 56 + 2 * QUICK_START_HEIGHT
+    // A low workspace (phone with a panel open) cannot afford that: there the label comes first.
+    const reserved = workspace.height < 480 ? 40 : 56 + 2 * QUICK_START_HEIGHT
     const availW = workspace.width - padding
     const availH = workspace.height - padding - reserved
     const raw = Math.min(availW / (displayWidth + RULER_SIZE), availH / (displayHeight + RULER_SIZE))
@@ -369,6 +376,13 @@ export function LabelCanvas({ labelSize, onCanvasReady, onSelectionChange, onLen
   const zoom = manualZoom ?? fitZoom
   const autoZoom = manualZoom === null
 
+  // Another label format starts with the whole label in view again
+  const [shownFormat, setShownFormat] = useState(labelSize.id)
+  if (shownFormat !== labelSize.id) {
+    setShownFormat(labelSize.id)
+    setManualZoom(null)
+  }
+
   useEffect(() => {
     zoomRef.current = zoom
     // Re-apply the canvas size so its bitmap matches the new zoom
@@ -376,9 +390,38 @@ export function LabelCanvas({ labelSize, onCanvasReady, onSelectionChange, onLen
     if (c) resizeCanvas(c, c.width, c.height)
   }, [zoom, resizeCanvas])
 
-  const zoomIn = () => setManualZoom(clampZoom(zoom + 0.25))
-  const zoomOut = () => setManualZoom(clampZoom(zoom - 0.25))
-  const zoomReset = () => setManualZoom(1)
+  // Zoom so that the given point of the screen keeps showing the same spot of the label
+  const zoomAt = useCallback((next: number, clientX: number, clientY: number) => {
+    const box = labelBoxRef.current?.getBoundingClientRect()
+    if (box) {
+      zoomAnchorRef.current = {
+        x: (clientX - box.left) / zoomRef.current,
+        y: (clientY - box.top) / zoomRef.current,
+        clientX,
+        clientY,
+      }
+    }
+    setManualZoom(next)
+  }, [])
+
+  useLayoutEffect(() => {
+    const anchor = zoomAnchorRef.current
+    const el = containerRef.current
+    const box = labelBoxRef.current?.getBoundingClientRect()
+    zoomAnchorRef.current = null
+    if (!anchor || !el || !box) return
+    el.scrollLeft += box.left + anchor.x * zoom - anchor.clientX
+    el.scrollTop += box.top + anchor.y * zoom - anchor.clientY
+  }, [zoom])
+
+  const zoomAtCentre = (next: number) => {
+    const area = containerRef.current?.getBoundingClientRect()
+    if (area) zoomAt(next, area.left + area.width / 2, area.top + area.height / 2)
+    else setManualZoom(next)
+  }
+  const zoomIn = () => zoomAtCentre(clampZoom(zoom + 0.25))
+  const zoomOut = () => zoomAtCentre(clampZoom(zoom - 0.25))
+  const zoomReset = () => zoomAtCentre(1)
   const zoomFit = () => setManualZoom(null)
 
   // Drag from ruler to create guide
@@ -421,12 +464,78 @@ export function LabelCanvas({ labelSize, onCanvasReady, onSelectionChange, onLen
       if (e.ctrlKey || e.metaKey) {
         e.preventDefault()
         const delta = e.deltaY > 0 ? -0.1 : 0.1
-        setManualZoom(clampZoom(Math.max(0.25, zoomRef.current + delta)))
+        zoomAt(clampZoom(Math.max(0.25, zoomRef.current + delta)), e.clientX, e.clientY)
       }
     }
     el.addEventListener('wheel', handler, { passive: false })
     return () => el.removeEventListener('wheel', handler)
-  }, [])
+  }, [zoomAt])
+
+  // Touch screens: two fingers zoom (pinch) and move the view, anywhere on the workspace.
+  // One finger keeps its meaning: on the label it edits, beside it it scrolls.
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el) return
+    let pinch: { distance: number; zoom: number; x: number; y: number } | null = null
+
+    const fingers = (e: TouchEvent) => {
+      const [a, b] = [e.touches[0], e.touches[1]]
+      return {
+        x: (a.clientX + b.clientX) / 2,
+        y: (a.clientY + b.clientY) / 2,
+        distance: Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)),
+      }
+    }
+
+    const onStart = (e: TouchEvent) => {
+      if (e.touches.length !== 2) return
+      // The first finger may already have begun to move an element: put it back
+      const c = fabricRef.current
+      const transform = c?._currentTransform
+      if (c && transform) {
+        const { left, top, scaleX, scaleY, angle } = transform.original
+        transform.target.set({ left, top, scaleX, scaleY, angle })
+        transform.target.setCoords()
+        c._currentTransform = null
+        c.requestRenderAll()
+      }
+      pinch = { ...fingers(e), zoom: zoomRef.current }
+      if (e.cancelable) e.preventDefault()
+      e.stopPropagation()
+    }
+
+    const onMove = (e: TouchEvent) => {
+      if (!pinch) return
+      // Until every finger is lifted, the label below gets none of this gesture
+      if (e.cancelable) e.preventDefault()
+      e.stopPropagation()
+      if (e.touches.length !== 2) return
+      const now = fingers(e)
+      el.scrollLeft -= now.x - pinch.x
+      el.scrollTop -= now.y - pinch.y
+      pinch.x = now.x
+      pinch.y = now.y
+      const next = clampZoom(Math.max(0.25, pinch.zoom * (now.distance / pinch.distance)))
+      if (next !== zoomRef.current) zoomAt(next, now.x, now.y)
+    }
+
+    const onEnd = (e: TouchEvent) => {
+      if (!pinch) return
+      if (e.touches.length === 0) pinch = null
+      else if (e.touches.length === 2) pinch = { ...fingers(e), zoom: zoomRef.current }
+    }
+
+    el.addEventListener('touchstart', onStart, { capture: true, passive: false })
+    el.addEventListener('touchmove', onMove, { capture: true, passive: false })
+    el.addEventListener('touchend', onEnd, { capture: true })
+    el.addEventListener('touchcancel', onEnd, { capture: true })
+    return () => {
+      el.removeEventListener('touchstart', onStart, { capture: true })
+      el.removeEventListener('touchmove', onMove, { capture: true })
+      el.removeEventListener('touchend', onEnd, { capture: true })
+      el.removeEventListener('touchcancel', onEnd, { capture: true })
+    }
+  }, [zoomAt])
 
   return (
     <div className="flex-1 flex flex-col min-h-0 min-w-0">
@@ -440,9 +549,10 @@ export function LabelCanvas({ labelSize, onCanvasReady, onSelectionChange, onLen
         canvasHeight={displayHeight}
       />
 
+      <div className="relative flex-1 min-h-0 bg-gray-100 dark:bg-gray-950">
       <div
         ref={containerRef}
-        className="relative flex-1 overflow-hidden lg:overflow-auto bg-gray-100 dark:bg-gray-950"
+        className="absolute inset-0 overflow-auto overscroll-contain"
         onMouseDown={e => {
           // A click on the empty workspace around the label deselects (and ends text editing)
           if ((e.target as HTMLElement).closest('[data-keep-selection]')) return
@@ -452,27 +562,9 @@ export function LabelCanvas({ labelSize, onCanvasReady, onSelectionChange, onLen
           c.requestRenderAll()
         }}
       >
-        {/* Zoom controls — fixed position so they're always visible */}
-        <div data-keep-selection className="fixed lg:absolute top-auto lg:top-2 bottom-16 lg:bottom-auto right-2 z-10 flex items-center gap-1 bg-white/90 dark:bg-gray-800/90 backdrop-blur rounded-lg border border-gray-200 dark:border-gray-700 shadow-sm px-1 py-0.5">
-          <button onClick={zoomOut} className="p-1 rounded hover:bg-gray-100" title={t('canvas.zoomOut')} aria-label={t('canvas.zoomOut')}><ZoomOut size={14} /></button>
-          <button onClick={zoomReset} className="px-1.5 py-0.5 text-xs font-mono hover:bg-gray-100 rounded min-w-10 text-center" title={t('canvas.zoomReset')}>
-            {Math.round(zoom * 100)}%
-          </button>
-          <button onClick={zoomIn} className="p-1 rounded hover:bg-gray-100" title={t('canvas.zoomIn')} aria-label={t('canvas.zoomIn')}><ZoomIn size={14} /></button>
-          <button
-            onClick={zoomFit}
-            className={`p-1 rounded ${autoZoom ? 'bg-blue-100 text-blue-700' : 'hover:bg-gray-100'}`}
-            title={`${t('canvas.zoomFit')}${autoZoom ? ` (${t('canvas.auto')})` : ''}`}
-            aria-label={t('canvas.zoomFit')}
-            aria-pressed={autoZoom}
-          >
-            <Maximize size={14} />
-          </button>
-        </div>
-
         {/* Scrollable content: the label, scaled, with its real size reserved so it can be scrolled */}
         <div className="min-h-full min-w-fit flex flex-col items-center justify-center gap-2 p-2 sm:p-6">
-          <div data-keep-selection style={{ width: (displayWidth + RULER_SIZE) * zoom, height: (displayHeight + RULER_SIZE) * zoom }}>
+          <div ref={labelBoxRef} data-keep-selection className="shrink-0" style={{ width: (displayWidth + RULER_SIZE) * zoom, height: (displayHeight + RULER_SIZE) * zoom }}>
             <div
               className="relative"
               style={{
@@ -515,6 +607,25 @@ export function LabelCanvas({ labelSize, onCanvasReady, onSelectionChange, onLen
               <div className="absolute top-full left-1/2 -translate-x-1/2 w-max max-w-[92vw] font-sans">{emptyState}</div>
             )}
           </div>
+        </div>
+      </div>
+
+        {/* Zoom controls: outside the scrolling area, so they stay where they are */}
+        <div data-keep-selection className="absolute bottom-2 lg:bottom-auto lg:top-2 right-2 z-10 flex items-center gap-1 bg-white/90 dark:bg-gray-800/90 backdrop-blur rounded-lg border border-gray-200 dark:border-gray-700 shadow-sm px-1 py-0.5">
+          <button onClick={zoomOut} className={zoomButton} title={t('canvas.zoomOut')} aria-label={t('canvas.zoomOut')}><ZoomOut size={16} /></button>
+          <button onClick={zoomReset} className="px-1.5 py-2 lg:py-0.5 text-xs font-mono hover:bg-gray-100 rounded min-w-11 text-center" title={t('canvas.zoomReset')}>
+            {Math.round(zoom * 100)}%
+          </button>
+          <button onClick={zoomIn} className={zoomButton} title={t('canvas.zoomIn')} aria-label={t('canvas.zoomIn')}><ZoomIn size={16} /></button>
+          <button
+            onClick={zoomFit}
+            className={`${zoomButton} ${autoZoom ? 'bg-blue-100 text-blue-700' : ''}`}
+            title={`${t('canvas.zoomFit')}${autoZoom ? ` (${t('canvas.auto')})` : ''}`}
+            aria-label={t('canvas.zoomFit')}
+            aria-pressed={autoZoom}
+          >
+            <Maximize size={16} />
+          </button>
         </div>
       </div>
     </div>

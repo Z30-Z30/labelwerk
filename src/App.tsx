@@ -478,9 +478,9 @@ export default function App() {
   const toggleMobilePanel = (p: MobilePanel) => setMobilePanel(prev => prev === p ? 'none' : p)
 
   const mobileTab = (panel: MobilePanel, icon: React.ReactNode, label: string) => (
-    <button onClick={() => toggleMobilePanel(panel)} className={`flex-1 flex flex-col items-center gap-0.5 py-2 ${mobilePanel === panel ? 'text-blue-500' : 'text-gray-400'}`}>
+    <button onClick={() => toggleMobilePanel(panel)} aria-pressed={mobilePanel === panel} className={`flex-1 min-w-0 flex flex-col items-center gap-0.5 px-0.5 py-2 ${mobilePanel === panel ? 'text-blue-500' : 'text-gray-400'}`}>
       {icon}
-      <span className="text-[10px]">{label}</span>
+      <span className="max-w-full truncate text-[10px]">{label}</span>
     </button>
   )
 
@@ -520,6 +520,7 @@ export default function App() {
         onNew={() => { void projects.newProject() }}
         onRename={(id, name) => { void projects.renameProject(id, name) }}
         onOpenBrowser={() => setShowProjects(true)}
+        onOpenSettings={() => setShowSettings(true)}
       />
 
       {/* ═══ DESKTOP-ONLY: Label selector + Toolbar ═══ */}
@@ -553,10 +554,12 @@ export default function App() {
       </div>
 
       {/* ═══ MOBILE BOTTOM AREA (hidden on desktop) ═══ */}
-      <div className="lg:hidden fixed bottom-0 left-0 right-0 z-20">
+      {/* Part of the page column (not floating): the workspace ends exactly above it,
+          so the label stays in view while a panel is open */}
+      <div className="lg:hidden relative shrink-0 z-20">
         {/* Slide-up panel */}
         {mobilePanel !== 'none' && (
-          <div className="bg-white dark:bg-gray-800 border-t border-gray-200 dark:border-gray-700 max-h-[50vh] overflow-y-auto shadow-2xl rounded-t-xl">
+          <div className="bg-white dark:bg-gray-800 border-t border-gray-200 dark:border-gray-700 max-h-[45dvh] overflow-y-auto overscroll-contain shadow-[0_-8px_24px_rgba(0,0,0,0.12)] rounded-t-xl">
             {/* Panel header with close */}
             <div className="flex items-center justify-between px-3 py-2 border-b border-gray-100 dark:border-gray-700 sticky top-0 bg-white dark:bg-gray-800 z-10">
               <span className="text-xs font-bold text-gray-500 uppercase">
@@ -600,7 +603,7 @@ export default function App() {
               {/* The header with this button is hidden on small screens */}
               <button
                 onClick={() => { setMobilePanel('none'); setShowTemplates(true) }}
-                className="w-full flex items-center justify-center gap-1.5 px-3 py-2 text-sm font-medium rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700"
+                className="mx-2 mb-2 w-[calc(100%-1rem)] flex items-center justify-center gap-1.5 px-3 py-2 text-sm font-medium rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700"
               >
                 <LayoutTemplate size={16} /> {t('app.templates')}
               </button>
@@ -611,17 +614,13 @@ export default function App() {
 
         {/* Bottom navigation bar */}
         <div className="flex items-center border-t border-gray-300 dark:border-gray-600 safe-area-bottom" style={{ backgroundColor: dark ? '#1e293b' : '#ffffff' }}>
-          {mobileTab('tools', <Wrench size={18} />, t('app.tools'))}
-          {mobileTab('layers', <Layers size={18} />, t('layers.title'))}
-          {mobileTab('properties', <SlidersHorizontal size={18} />, t('props.title'))}
-          {mobileTab('label', <Tag size={18} />, t('label.label').replace(':', ''))}
-          <button onClick={() => setShowPrint(true)} className="flex-1 flex flex-col items-center gap-0.5 py-2 text-blue-500">
-            <Printer size={18} />
-            <span className="text-[10px] font-bold">{t('app.print')}</span>
-          </button>
-          <button onClick={() => setShowSettings(true)} className="flex-1 flex flex-col items-center gap-0.5 py-2 text-gray-400">
-            <Settings size={18} />
-            <span className="text-[10px]">{t('app.settings')}</span>
+          {mobileTab('tools', <Wrench size={20} />, t('app.tools'))}
+          {mobileTab('layers', <Layers size={20} />, t('layers.title'))}
+          {mobileTab('properties', <SlidersHorizontal size={20} />, t('props.title'))}
+          {mobileTab('label', <Tag size={20} />, t('label.label').replace(':', ''))}
+          <button onClick={() => { setMobilePanel('none'); setShowPrint(true) }} className="flex-1 min-w-0 flex flex-col items-center gap-0.5 px-0.5 py-2 text-blue-500">
+            <Printer size={20} />
+            <span className="max-w-full truncate text-[10px] font-bold">{t('app.print')}</span>
           </button>
         </div>
       </div>

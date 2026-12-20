@@ -3,7 +3,8 @@
  *
  *   - serves the built app (dist/)
  *   - /api/ha/…   devices and entities from Home Assistant, for device labels
- *   - /print …    print bridge for a printer plugged into this machine,
+ *   - /print, /printer-settings …
+ *                 print bridge for a printer plugged into this machine,
  *                 or passed on to another installation that has the printer
  *
  * Configuration (environment):
@@ -25,7 +26,7 @@ import zlib from 'node:zlib'
 import { promisify } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import { haConnection, fetchRegistries, buildDeviceList } from './homeassistant.mjs'
-import { listPrinters, printRaw } from './printer.mjs'
+import { listPrinters, printRaw, printerSettings, AUTO_POWER_OFF_MINUTES } from './printer.mjs'
 
 const gzip = promisify(zlib.gzip)
 const PORT = Number(process.env.PORT ?? 8080)
@@ -37,6 +38,8 @@ const PRINT_SERVER = process.env.PRINT_SERVER?.trim().replace(/\/+$/, '') || nul
 // (ingress). Everybody else would get in without one, so they are turned away.
 const INGRESS_ONLY = process.env.INGRESS === 'true' && process.env.DIRECT_ACCESS !== 'true'
 const SUPERVISOR = new Set(['172.30.32.2', '127.0.0.1', '::1'])
+// What goes to the installation with the printer, if that is another one
+const PRINTER_ROUTES = new Set(['GET /status', 'GET /devices', 'POST /print', 'GET /printer-settings', 'POST /printer-settings'])
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -96,7 +99,7 @@ async function homeAssistantDevices() {
 // ── Printer somewhere else ──
 
 /** Pass a print-bridge request on to the installation that has the printer */
-async function forwardToPrintServer(req, res, pathname) {
+async function forwardToPrintServer(req, res, target) {
   const init = { method: req.method, signal: AbortSignal.timeout(30_000) }
   if (req.method === 'POST') {
     init.body = await readBody(req, MAX_PRINT_BYTES * 1.4)
@@ -104,7 +107,7 @@ async function forwardToPrintServer(req, res, pathname) {
   }
   let response
   try {
-    response = await fetch(`${PRINT_SERVER}${pathname}`, init)
+    response = await fetch(`${PRINT_SERVER}${target}`, init)
   } catch {
     throw Object.assign(new Error(`The print server ${PRINT_SERVER} cannot be reached`), { status: 502, code: 'print-server' })
   }
@@ -169,7 +172,7 @@ async function serveStatic(req, res, pathname) {
 // ── Routing ──
 
 async function handle(req, res) {
-  const { pathname } = new URL(req.url ?? '/', 'http://localhost')
+  const { pathname, search, searchParams } = new URL(req.url ?? '/', 'http://localhost')
   const route = `${req.method} ${pathname}`
 
   if (route === 'GET /health') return sendJson(res, 200, { ok: true })
@@ -180,9 +183,7 @@ async function handle(req, res) {
     return
   }
 
-  if (PRINT_SERVER && (route === 'GET /status' || route === 'GET /devices' || route === 'POST /print')) {
-    return forwardToPrintServer(req, res, pathname)
-  }
+  if (PRINT_SERVER && PRINTER_ROUTES.has(route)) return forwardToPrintServer(req, res, pathname + search)
 
   switch (route) {
 
@@ -209,6 +210,20 @@ async function handle(req, res) {
       const printer = await printRaw(data, typeof body.usbPath === 'string' ? body.usbPath : 'auto')
       console.log(`[print] ${data.length} bytes to ${printer.path}`)
       return sendJson(res, 200, { ok: true, printer: printer.name, bytes: data.length })
+    }
+
+    case 'GET /printer-settings': {
+      const { printer, autoPowerOff } = await printerSettings(searchParams.get('usbPath') ?? 'auto')
+      return sendJson(res, 200, { printer: printer.name, autoPowerOff, autoPowerOffChoices: AUTO_POWER_OFF_MINUTES })
+    }
+    case 'POST /printer-settings': {
+      const body = JSON.parse((await readBody(req, 10_000)).toString('utf8'))
+      if (!AUTO_POWER_OFF_MINUTES.includes(body?.autoPowerOff)) {
+        return sendJson(res, 400, { error: `Field "autoPowerOff" must be one of ${AUTO_POWER_OFF_MINUTES.join(', ')} (minutes)` })
+      }
+      const { printer, autoPowerOff } = await printerSettings(typeof body.usbPath === 'string' ? body.usbPath : 'auto', { autoPowerOff: body.autoPowerOff })
+      console.log(`[settings] ${printer.path}: auto power-off ${autoPowerOff ? `after ${autoPowerOff} minutes` : 'never'}`)
+      return sendJson(res, 200, { ok: true, printer: printer.name, autoPowerOff, autoPowerOffChoices: AUTO_POWER_OFF_MINUTES })
     }
   }
 

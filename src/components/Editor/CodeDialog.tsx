@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, lazy, Suspense } from 'react'
-import { X, AlertCircle, Camera, Download, Upload } from 'lucide-react'
+import { X, AlertCircle, Camera, Download, Upload, ChevronDown } from 'lucide-react'
 import { renderCode, renderCodeToDataUrl, isQrCode, type CodeRenderSpec } from '../../lib/barcode'
 import { STRUCTURED_CODES, getDefaultValues, type CodeField } from '../../lib/codeFields'
 import {
@@ -192,6 +192,8 @@ export function CodeDialog({ open, onClose, onInsert, editInfo }: Props) {
   const [scale, setScale] = useState(2)
   const [ecLevel, setEcLevel] = useState('M')
   const [search, setSearch] = useState('')
+  // Small screens show one of the three columns at a time
+  const [pane, setPane] = useState<'type' | 'content' | 'library'>('content')
   const [fieldValues, setFieldValues] = useState<Record<string, string>>({})
   const [codeName, setCodeName] = useState('')
   const [savedCodes, setSavedCodes] = useState<SavedCode[]>([])
@@ -335,8 +337,8 @@ export function CodeDialog({ open, onClose, onInsert, editInfo }: Props) {
   })).filter(cat => cat.codes.length > 0)
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3">
-      <div className="bg-white rounded-xl shadow-xl w-full max-w-6xl h-[90vh] flex flex-col">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-2 sm:p-3">
+      <div className="bg-white rounded-xl shadow-xl w-full max-w-6xl h-[94dvh] sm:h-[90dvh] flex flex-col">
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-3 border-b border-gray-200 shrink-0">
           <h2 className="text-lg font-semibold text-gray-900">{t('code.title')}</h2>
@@ -355,10 +357,30 @@ export function CodeDialog({ open, onClose, onInsert, editInfo }: Props) {
           </div>
         </div>
 
+        {/* Small screens: switch between the three columns */}
+        <div className="md:hidden flex shrink-0 gap-1 p-1.5 border-b border-gray-200 bg-gray-50 text-sm" role="tablist">
+          {([
+            ['type', typeInfo?.label ?? t('code.paneType')],
+            ['content', t('code.paneContent')],
+            ['library', t('code.library')],
+          ] as const).map(([id, label]) => (
+            <button
+              key={id}
+              role="tab"
+              aria-selected={pane === id}
+              onClick={() => setPane(id)}
+              className={`flex-1 min-w-0 flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg font-medium ${pane === id ? 'bg-white text-blue-700 shadow-sm border border-gray-200' : 'text-gray-600 border border-transparent'}`}
+            >
+              <span className="truncate">{label}</span>
+              {id === 'type' && <ChevronDown size={14} className="shrink-0" />}
+            </button>
+          ))}
+        </div>
+
         {/* Body: 3-column layout */}
         <div className="flex flex-1 min-h-0">
           {/* Left: Code list */}
-          <div className="w-64 shrink-0 border-r border-gray-200 flex flex-col bg-gray-50">
+          <div className={`${pane === 'type' ? 'flex' : 'hidden'} md:flex w-full md:w-64 shrink-0 md:border-r border-gray-200 flex-col bg-gray-50`}>
             {/* Search */}
             <div className="p-2 border-b border-gray-200">
               <input
@@ -379,7 +401,7 @@ export function CodeDialog({ open, onClose, onInsert, editInfo }: Props) {
                   {cat.codes.map(c => (
                     <button
                       key={c.id}
-                      onClick={() => handleTypeChange(c.id)}
+                      onClick={() => { handleTypeChange(c.id); setPane('content') }}
                       className={`w-full flex items-center gap-2 px-3 py-1.5 text-sm hover:bg-blue-50 transition-colors text-left border-b border-gray-100 ${
                         c.id === selectedType ? 'bg-blue-50 text-blue-700' : 'text-gray-700'
                       }`}
@@ -399,7 +421,7 @@ export function CodeDialog({ open, onClose, onInsert, editInfo }: Props) {
           </div>
 
           {/* Right: Preview (fixed) + Settings (scrollable) */}
-          <div className="flex-1 flex flex-col min-h-0">
+          <div className={`${pane === 'content' ? 'flex' : 'hidden'} md:flex flex-1 min-w-0 flex-col min-h-0`}>
             {/* Live preview — always visible */}
             <div className="p-4 shrink-0 border-b border-gray-100">
               <CodePreview type={selectedType} data={effectiveData} scale={scale} ecLevel={isQR ? ecLevel : undefined} barColor={barColor} bgColor={bgColor} />
@@ -466,14 +488,14 @@ export function CodeDialog({ open, onClose, onInsert, editInfo }: Props) {
                     <span className="text-xs text-gray-500">{t('code.barColor')}</span>
                     <div className="flex items-center gap-2 mt-0.5">
                       <input type="color" value={barColor} onChange={e => setBarColor(e.target.value)} className="w-8 h-6 cursor-pointer rounded border-0 p-0" />
-                      <input type="text" value={barColor} onChange={e => setBarColor(e.target.value)} className="flex-1 border border-gray-300 rounded px-1.5 py-0.5 text-xs font-mono" maxLength={7} />
+                      <input type="text" value={barColor} onChange={e => setBarColor(e.target.value)} className="flex-1 min-w-0 border border-gray-300 rounded px-1.5 py-0.5 text-xs font-mono" maxLength={7} />
                     </div>
                   </div>
                   <div>
                     <span className="text-xs text-gray-500">{t('code.bgColor')}</span>
                     <div className="flex items-center gap-2 mt-0.5">
                       <input type="color" value={bgColor} onChange={e => setBgColor(e.target.value)} className="w-8 h-6 cursor-pointer rounded border-0 p-0" />
-                      <input type="text" value={bgColor} onChange={e => setBgColor(e.target.value)} className="flex-1 border border-gray-300 rounded px-1.5 py-0.5 text-xs font-mono" maxLength={7} />
+                      <input type="text" value={bgColor} onChange={e => setBgColor(e.target.value)} className="flex-1 min-w-0 border border-gray-300 rounded px-1.5 py-0.5 text-xs font-mono" maxLength={7} />
                     </div>
                   </div>
                 </div>
@@ -502,7 +524,7 @@ export function CodeDialog({ open, onClose, onInsert, editInfo }: Props) {
           </div>
 
           {/* Right: Code Library */}
-          <div className="w-56 shrink-0 border-l border-gray-200 flex flex-col bg-gray-50">
+          <div className={`${pane === 'library' ? 'flex' : 'hidden'} md:flex w-full md:w-56 shrink-0 md:border-l border-gray-200 flex-col bg-gray-50`}>
             <div className="px-3 py-2 border-b border-gray-200 flex items-center justify-between">
               <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wide">{t('code.library')}</h3>
               <div className="flex gap-1">
@@ -552,7 +574,7 @@ export function CodeDialog({ open, onClose, onInsert, editInfo }: Props) {
                     .map(c => (
                     <button
                       key={c.id}
-                      onClick={() => handleLoadCode(c)}
+                      onClick={() => { handleLoadCode(c); setPane('content') }}
                       className="w-full text-left px-3 py-1.5 text-xs hover:bg-blue-50 border-b border-gray-100 transition-colors"
                     >
                       <div className="font-medium text-gray-700 truncate">{c.name}</div>
@@ -574,7 +596,7 @@ export function CodeDialog({ open, onClose, onInsert, editInfo }: Props) {
                   className="flex items-center gap-1 px-3 py-1.5 text-xs hover:bg-blue-50 border-b border-gray-100 transition-colors"
                 >
                   <button
-                    onClick={() => handleLoadCode(c)}
+                    onClick={() => { handleLoadCode(c); setPane('content') }}
                     className="flex-1 text-left min-w-0"
                   >
                     <div className="font-medium text-gray-700 truncate">{c.name}</div>
@@ -597,7 +619,7 @@ export function CodeDialog({ open, onClose, onInsert, editInfo }: Props) {
         </div>
 
         {/* Footer */}
-        <div className="flex justify-end gap-3 px-5 py-3 border-t border-gray-200 shrink-0">
+        <div className="flex flex-wrap justify-end gap-2 sm:gap-3 px-3 sm:px-5 py-3 border-t border-gray-200 shrink-0">
           <button onClick={onClose} className="px-4 py-2 text-sm font-medium rounded-lg border border-gray-300 hover:bg-gray-50">{t('code.cancel')}</button>
           {editInfo ? (
             <>

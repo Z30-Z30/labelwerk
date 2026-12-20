@@ -7,6 +7,9 @@
  *      raster data to that file prints it.
  *   2. The raw USB bus (/dev/bus/usb) through libusb, via usbprint.py — for
  *      hosts without usblp.
+ *
+ * The printer's own settings (auto power-off) need its answers as well; that
+ * conversation always goes through usbprint.py.
  */
 import fsp from 'node:fs/promises'
 import path from 'node:path'
@@ -52,6 +55,7 @@ function usbHelper(args, input) {
     let out = ''
     let err = ''
     const timer = setTimeout(() => child.kill('SIGKILL'), 60_000)
+    // The helper says what went wrong in its last line
     child.stdout.on('data', chunk => { out += chunk })
     child.stderr.on('data', chunk => { err += chunk })
     child.on('error', error => { clearTimeout(timer); reject(error) }) // python3 not installed
@@ -91,10 +95,10 @@ export async function listPrinters(env = process.env) {
 }
 
 /**
- * Send a print job. `wanted` is a printer path from `listPrinters` or "auto".
- * Only listed printers are written to — never an arbitrary path from a request.
+ * `wanted` is a printer path from `listPrinters` or "auto". Only listed
+ * printers are ever opened — never an arbitrary path from a request.
  */
-export async function printRaw(data, wanted = 'auto', env = process.env) {
+async function choosePrinter(wanted, env) {
   const printers = await listPrinters(env)
   if (printers.length === 0) {
     throw Object.assign(new Error('No printer found on the server (is the USB printer switched on and passed into the container?)'), { status: 503, code: 'no-printer' })
@@ -103,6 +107,46 @@ export async function printRaw(data, wanted = 'auto', env = process.env) {
   if (!printer) {
     throw Object.assign(new Error(`Unknown printer: ${wanted}`), { status: 400, code: 'unknown-printer' })
   }
+  return printer
+}
+
+// One conversation with the printer at a time: a question for its settings
+// in the middle of a print job would end up inside the job.
+let queue = Promise.resolve()
+function oneAtATime(task) {
+  const result = queue.then(task)
+  queue = result.catch(() => { /* the caller gets the error */ })
+  return result
+}
+
+/** Send a print job */
+export function printRaw(data, wanted = 'auto', env = process.env) {
+  return oneAtATime(() => sendJob(data, wanted, env))
+}
+
+/** Times the printer may wait before it switches itself off, in minutes (0 = never) */
+export const AUTO_POWER_OFF_MINUTES = [0, 10, 20, 30, 40, 50, 60]
+
+/**
+ * The printer's own settings, stored in the printer. Without `change` they are
+ * read; with `{ autoPowerOff: minutes }` that is set first.
+ */
+export function printerSettings(wanted = 'auto', change = null, env = process.env) {
+  return oneAtATime(async () => {
+    const printer = await choosePrinter(wanted, env)
+    const args = change ? ['setting', 'set', printer.path, String(change.autoPowerOff / 10)] : ['setting', 'get', printer.path]
+    let answer
+    try {
+      answer = JSON.parse(await usbHelper(args))
+    } catch (error) {
+      throw Object.assign(new Error(error?.message || 'The printer did not answer'), { status: 502, code: 'settings' })
+    }
+    return { printer, autoPowerOff: answer.autoPowerOff }
+  })
+}
+
+async function sendJob(data, wanted, env) {
+  const printer = await choosePrinter(wanted, env)
 
   if (printer.path.startsWith('usb:')) {
     await usbHelper(['print', printer.path], data)

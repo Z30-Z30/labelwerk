@@ -204,7 +204,7 @@ export function Toolbar({ canvas, onUndo, onRedo, canUndo, canRedo, onOpenCodeDi
       <div className="flex flex-wrap items-center gap-1 px-3 py-2 border-b border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800">
         {/* Text */}
         <button onClick={addText} className={btn} title={t('tool.addText')}>
-          <Type size={18} /> <span className="hidden sm:inline">{t('tool.text')}</span>
+          <Type size={18} /> <span>{t('tool.text')}</span>
         </button>
 
         {/* Codes (grouped) */}
@@ -216,7 +216,7 @@ export function Toolbar({ canvas, onUndo, onRedo, canUndo, canRedo, onOpenCodeDi
 
         {/* Image */}
         <button onClick={addImage} className={btn} title={t('tool.addImage')}>
-          <ImageIcon size={18} /> <span className="hidden sm:inline">{t('tool.image')}</span>
+          <ImageIcon size={18} /> <span>{t('tool.image')}</span>
         </button>
 
         {/* Shapes (grouped) */}

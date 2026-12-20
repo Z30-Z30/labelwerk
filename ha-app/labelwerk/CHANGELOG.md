@@ -1,3 +1,10 @@
+## 0.2.0
+
+- New setting **Settings → Printer → Auto power-off**: choose after how many minutes without a job the printer switches itself off, or never. The setting is stored in the printer. Brother does not document the command; it is the one Brother's own settings tool sends. Tested on a QL-700.
+- Update the installation that has the printer as well, if print jobs are passed on to another one.
+- Phones: the zoom buttons no longer hide behind the bottom bar, two fingers zoom and move the view, and a zoomed-in label can be scrolled.
+- Phones: an open panel no longer covers the label, the tools are labelled, and the code and settings dialogs fit a narrow screen. The settings moved to the gear at the top right.
+
 ## 0.1.0
 
 - First version as a Home Assistant app: the label editor opens inside Home Assistant and can be shown in the sidebar.

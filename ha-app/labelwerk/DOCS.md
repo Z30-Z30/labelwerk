@@ -27,6 +27,10 @@ needed.
 address under **Configuration → Print server**, for example `http://192.168.1.20:8080`, and restart the app. Print jobs
 are then passed on to it.
 
+The printer switches itself off after an hour without a job (factory setting) and then stays invisible until someone
+presses its power button. Change that under **Settings → Printer → Auto power-off** in the editor; the setting is
+stored in the printer.
+
 In both cases the editor cannot see which roll is in the printer: the label selected in the editor has to match the
 roll, otherwise the printer refuses the job (red light).
 

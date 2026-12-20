@@ -11,6 +11,8 @@
  *   POST /print   — body: { data: base64, usbPath?: string }
  *   GET  /status  — returns { connected: boolean, printer?: string }
  *   GET  /health  — returns 200 if server is running
+ *   GET  /printer-settings  — settings stored in the printer: { autoPowerOff: minutes }
+ *   POST /printer-settings  — body: { autoPowerOff: minutes, usbPath?: string }
  */
 
 import { logger } from '../logger'
@@ -88,20 +90,49 @@ export async function networkPrint(data: Uint8Array, url?: string, usbPath?: str
     signal: AbortSignal.timeout(30000),
   })
 
-  if (!res.ok) {
-    // The server explains what went wrong ({ error: "…" })
-    const body = await res.text().catch(() => '')
-    let message = body
-    try {
-      const answer = JSON.parse(body) as { error?: string; code?: string }
-      // Known problems in the user's language, anything else as the server words it
-      const key = `printer.error.${answer.code}`
-      message = answer.code && t(key) !== key ? t(key) : answer.error ?? body
-    } catch { /* not JSON: show the text as it is */ }
-    throw new Error(message || `HTTP ${res.status}`)
-  }
+  if (!res.ok) throw new Error(await problem(res))
 
   logger.info('print', 'Netzwerk-Druckauftrag erfolgreich')
+}
+
+/** What went wrong, as the server explains it ({ error: "…", code: "…" }) */
+async function problem(res: Response): Promise<string> {
+  const body = await res.text().catch(() => '')
+  let message = body
+  try {
+    const answer = JSON.parse(body) as { error?: string; code?: string }
+    // Known problems in the user's language, anything else as the server words it
+    const key = `printer.error.${answer.code}`
+    message = answer.code && t(key) !== key ? t(key) : answer.error ?? body
+  } catch { /* not JSON: show the text as it is */ }
+  return message || `HTTP ${res.status}`
+}
+
+/** Settings the printer itself keeps */
+export interface PrinterOwnSettings {
+  /** Minutes without a job after which the printer switches itself off; 0 = never */
+  autoPowerOff: number
+  autoPowerOffChoices: number[]
+}
+
+export async function readPrinterSettings(url?: string, usbPath?: string): Promise<PrinterOwnSettings> {
+  const baseUrl = url ?? getNetworkUrl()
+  const res = await fetch(`${baseUrl}/printer-settings?usbPath=${encodeURIComponent(usbPath ?? getUsbPath())}`, { signal: AbortSignal.timeout(15000) })
+  if (!res.ok) throw new Error(await problem(res))
+  return await res.json() as PrinterOwnSettings
+}
+
+export async function writePrinterSettings(autoPowerOff: number, url?: string, usbPath?: string): Promise<PrinterOwnSettings> {
+  const baseUrl = url ?? getNetworkUrl()
+  const res = await fetch(`${baseUrl}/printer-settings`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ autoPowerOff, usbPath: usbPath ?? getUsbPath() }),
+    signal: AbortSignal.timeout(15000),
+  })
+  if (!res.ok) throw new Error(await problem(res))
+  logger.info('print', `Abschaltzeit des Druckers: ${autoPowerOff === 0 ? 'nie' : `${autoPowerOff} Minuten`}`)
+  return await res.json() as PrinterOwnSettings
 }
 
 export interface DiscoveredDevice {

@@ -53,6 +53,11 @@ docker run -d -p 8080:8080 -v /dev/usb:/dev/usb --device-cgroup-rule="c 180:* rm
 
 The label selected in the editor has to match the roll in the printer; otherwise the printer refuses the job.
 
+A QL printer switches itself off after an hour without a job and then disappears from USB until its power button is
+pressed. **Settings → Printer → Auto power-off** changes that time or switches it off; the value is stored in the
+printer. Brother does not document the command for it (`ESC i U A`); it is the one Brother's own settings tool sends,
+and the server only ever sends that exact read and write sequence.
+
 ## Development
 
 ```sh

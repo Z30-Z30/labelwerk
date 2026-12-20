@@ -16,10 +16,13 @@ body {
   padding-bottom: env(safe-area-inset-bottom, 0);
 }
 
-/* Mobile: add bottom padding so content isn't hidden behind fixed tabs */
-@media (max-width: 1023px) {
-  #root > div > .flex-1 {
-    padding-bottom: 44px;
+/* Touch screens: iOS zooms the whole page in when a field with small text gets the
+   focus, and inside Home Assistant there is no way to zoom back out. 16px avoids that. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+  select,
+  textarea {
+    font-size: 16px !important;
   }
 }
 

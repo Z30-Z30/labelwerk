@@ -57,7 +57,7 @@ export function ToolGroup({ options, activeId }: Props) {
           title={current.label}
         >
           {current.icon}
-          <span className="hidden sm:inline">{current.label}</span>
+          <span>{current.label}</span>
         </button>
 
         {/* Dropdown triangle */}
@@ -76,14 +76,14 @@ export function ToolGroup({ options, activeId }: Props) {
         )}
       </div>
 
-      {/* Dropdown */}
+      {/* Dropdown. Small screens: a sheet above the bottom bar (the tools panel would clip a menu) */}
       {open && (
-        <div className="absolute top-full left-0 mt-1 bg-white border border-gray-200 rounded-lg shadow-lg z-50 min-w-48 py-1">
+        <div className="absolute top-full left-0 mt-1 max-lg:fixed max-lg:top-auto max-lg:left-2 max-lg:right-2 max-lg:bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] bg-white border border-gray-200 rounded-lg shadow-lg z-50 min-w-48 py-1">
           {options.map(opt => (
             <button
               key={opt.id}
               onClick={() => handleOptionClick(opt)}
-              className={`flex items-center gap-2 w-full px-3 py-2 text-sm text-left hover:bg-blue-50 transition-colors ${
+              className={`flex items-center gap-2 w-full px-3 py-3 lg:py-2 text-sm text-left hover:bg-blue-50 transition-colors ${
                 opt.id === lastUsed ? 'text-blue-700 bg-blue-50/50' : 'text-gray-700'
               }`}
             >
