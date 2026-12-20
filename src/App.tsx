@@ -635,6 +635,7 @@ export default function App() {
           <TemplateGallery
             onClose={() => setShowTemplates(false)}
             onLoadTemplate={handleLoadTemplate}
+            labelSize={labelSize}
             media={printMode === 'webusb' ? printer.media : null}
             onOpenHomeAssistant={() => { setShowTemplates(false); setShowHomeAssistant(true) }}
           />

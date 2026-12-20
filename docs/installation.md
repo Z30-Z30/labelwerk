@@ -118,7 +118,8 @@ token is set) and print. Keep it in your own network, or put a reverse proxy wit
 ## First label
 
 1. Choose the roll that is in the printer under **Label**. This matters: the printer refuses a job for another roll.
-2. Start from **Templates**, or add text, a code, a picture or a shape from the toolbar.
+2. Start from **Templates**, or add text, a code, a picture or a shape from the toolbar. The gallery can be filtered
+   and sorted by roll width; **Fit to my roll** scales every template to the roll you selected.
 3. Select an element to change it under **Properties**; drag it on the label to move it.
 4. **Print**.
 
