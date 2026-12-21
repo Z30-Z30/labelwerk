@@ -151,9 +151,18 @@ More, also about listing printers for everybody: [Network printers](printers.md#
 
 **Auto power-off.** A QL printer switches itself off after an hour without a job and then disappears from USB until
 someone presses its power button. Under **Settings → Printer → Auto power-off** choose another time or **Never switch
-off**, then **Save in the printer**. The value is stored in the printer itself. Brother does not document the command
-for this; it is the one Brother's own settings tool sends, and Labelwerk only ever sends that exact read and write
-sequence. Tested on a QL-700; over USB only.
+off**, then **Save in the printer**. Nothing is changed before that button is pressed; afterwards the list shows what
+the printer itself reports back. The value is stored in the printer, so it has to be set only once.
+
+- The setting is offered in the print mode **Through the server** (USB printer at the server) and in the print mode
+  **WebUSB (direct)** (printer at your own computer or Android phone, once it is connected). It is not available for
+  network printers.
+- If the printer still switches itself off, open the setting again: it always shows what the printer has stored.
+- Brother does not document the command for this; it is the one Brother's own settings tool sends, and Labelwerk only
+  ever sends that exact read and write sequence.
+- Checked on a QL-700: the printer takes the value, reports it back and keeps it through status requests and print
+  jobs. Other models are untested; the oldest ones (QL-500, QL-550, QL-650TD, QL-1050) get the slightly different
+  form of the command that the open-source project brother_ql-inventree uses for them.
 
 ## Device labels from Home Assistant
 

@@ -217,7 +217,7 @@ const translations: Record<string, string> = {
   "printers.notSupported": "Ainda não suportadas: as rotuladoras de fita P-touch (série PT com fitas TZe) e as impressoras de outros fabricantes.",
   "printers.report": "Tem um dos modelos não testados? Um relato ajuda a completar a lista:",
   "printer.autoOff": "Desligar automaticamente",
-  "printer.autoOffHint": "Depois deste tempo sem trabalhos, a impressora desliga-se sozinha e o servidor deixa de a ver até alguém premir o botão de ligar. A definição fica guardada na impressora. A Brother não documenta este comando; é o mesmo que a ferramenta de definições da Brother envia.",
+  "printer.autoOffHint": "Depois deste tempo sem trabalhos, a impressora desliga-se sozinha e deixa de estar acessível até alguém premir o botão de ligar. A definição fica guardada na impressora. A Brother não documenta este comando; é o mesmo que a ferramenta de definições da Brother envia.",
   "printer.autoOffNever": "Nunca desligar",
   "printer.autoOffMinutes": "Após {count} minutos",
   "printer.autoOffReading": "A ler da impressora …",

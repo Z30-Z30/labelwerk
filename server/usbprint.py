@@ -25,16 +25,38 @@ TIMEOUT_MS = 15000
 # command; it is the one Brother's own settings tool sends ("ESC i U A").
 # The value counts in steps of ten minutes, 0 switches the function off.
 #   read:  1B 69 55 41 01          → 32-byte reply, value in byte 30
-#   write: 1B 69 55 41 00 <value>
-# Only these two exact sequences are ever sent: other bytes in this family
-# are unknown and may change what the printer has stored.
-AUTO_OFF_READ = bytes([0x1B, 0x69, 0x55, 0x41, 0x01])
+#   write: 1B 69 55 41 00 <value>  → no reply
+# Printers whose status reports the series "0" in byte 3 (QL-500, QL-550,
+# QL-650TD, QL-1050) get one more byte, 00, in front of the value and at the
+# end of the question. That is how brother_ql-inventree does it; it was not
+# checked on such a printer here.
+# Only these exact sequences are ever sent: other bytes in this family are
+# unknown and may change what the printer has stored.
+#
+# Checked on a QL-700 on the USB bus: the reply to the question is a status
+# packet whose type (byte 18) is F0 instead of 00, and the printer keeps the
+# value through status requests, "initialize" and print jobs.
+STATUS_REQUEST = bytes([0x1B, 0x69, 0x53])
+# What a cut-off job left behind is cleared first, as before a print job
+# (400 bytes cover every model), so that the question is not taken for data
+CLEAR = bytes(400) + bytes([0x1B, 0x40])
+# Models that know several command languages must be in raster mode
+RASTER_MODE = bytes([0x1B, 0x69, 0x61, 0x01])
 AUTO_OFF_MAX_STEPS = 6  # 60 minutes, the factory setting
 REPLY_LENGTH = 32
+REPLY_TO_STATUS = 0x00
+REPLY_TO_SETTING = 0xF0
+SERIES_WITH_EXTRA_BYTE = 0x30
 
 
-def auto_off_write(steps):
-    return bytes([0x1B, 0x69, 0x55, 0x41, 0x00, steps])
+def auto_off_read(series):
+    extra = b"\x00" if series == SERIES_WITH_EXTRA_BYTE else b""
+    return bytes([0x1B, 0x69, 0x55, 0x41, 0x01]) + extra
+
+
+def auto_off_write(series, steps):
+    extra = b"\x00" if series == SERIES_WITH_EXTRA_BYTE else b""
+    return bytes([0x1B, 0x69, 0x55, 0x41, 0x00]) + extra + bytes([steps])
 
 
 # ── The printer on the raw USB bus ──
@@ -225,20 +247,43 @@ def command_print(wanted):
     print(name)
 
 
-def read_auto_off(channel):
-    """The auto power-off time in steps of ten minutes."""
+def reply(channel, kind, seconds=3):
+    """
+    The printer's next message of this kind (byte 18), or None. The printer
+    also reports on its own, when a label starts and when it is finished, and
+    nobody collects that after a print job. Such messages are skipped: byte 30
+    of an ordinary status is 0, which would read as "never switch off".
+    """
+    buffer = b""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        buffer += channel.read(0.3)
+        while len(buffer) >= REPLY_LENGTH:
+            packet, buffer = buffer[:REPLY_LENGTH], buffer[REPLY_LENGTH:]
+            if packet[0] == 0x80 and packet[1] == REPLY_LENGTH and packet[18] == kind:
+                return packet
+    return None
+
+
+def printer_series(channel):
+    """Ask for the status: shows that the printer listens, and which series it is."""
     # Throw away anything the printer said earlier and nobody collected
     while channel.read(0.15):
         pass
-    channel.write(AUTO_OFF_READ)
-    reply = b""
-    deadline = time.monotonic() + 3
-    while len(reply) < REPLY_LENGTH and time.monotonic() < deadline:
-        reply += channel.read(0.5)
-    # Every reply of these printers is 32 bytes and starts 80 20 "B"
-    if len(reply) != REPLY_LENGTH or reply[0] != 0x80 or reply[1] != 0x20:
+    channel.write(CLEAR + STATUS_REQUEST)
+    status = reply(channel, REPLY_TO_STATUS)
+    if status is None:
+        sys.exit("The printer does not answer. Is it switched on?")
+    return status[3]
+
+
+def read_auto_off(channel, series):
+    """The auto power-off time in steps of ten minutes."""
+    channel.write(RASTER_MODE + auto_off_read(series))
+    answer = reply(channel, REPLY_TO_SETTING)
+    if answer is None:
         sys.exit("The printer did not answer the question for its settings")
-    return reply[30]
+    return answer[30]
 
 
 def command_setting(action, printer, value):
@@ -248,15 +293,17 @@ def command_setting(action, printer, value):
             steps = int(value)
             if not 0 <= steps <= AUTO_OFF_MAX_STEPS:
                 sys.exit("Auto power-off time out of range")
-            channel.write(auto_off_write(steps))
+            series = printer_series(channel)
+            channel.write(RASTER_MODE + auto_off_write(series, steps))
             time.sleep(0.4)
-            # Believe only what the printer reports back
-            if read_auto_off(channel) != steps:
+            # Believe only what the printer reports back, and only after it
+            # has answered an ordinary question again
+            if read_auto_off(channel, printer_series(channel)) != steps:
                 sys.exit("The printer did not take the setting")
         elif action != "get":
             sys.exit(__doc__)
         else:
-            steps = read_auto_off(channel)
+            steps = read_auto_off(channel, printer_series(channel))
     finally:
         channel.close()
     json.dump({"autoPowerOff": steps * 10}, sys.stdout)

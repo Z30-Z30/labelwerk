@@ -57,10 +57,12 @@ needed.
 
 A QL printer switches itself off after an hour without a job (factory setting) and then stays invisible until someone
 presses its power button. In the editor open **Settings → Printer → Auto power-off**, choose another time or **Never
-switch off** and then **Save in the printer**. The value is stored in the printer. Brother does not document the
-command for this; it is the one Brother's own settings tool sends. Tested on a QL-700.
+switch off** and then **Save in the printer**. Nothing is changed before that button is pressed; afterwards the list
+shows what the printer reports back. The value is stored in the printer, so it has to be set only once. Brother does
+not document the command for this; it is the one Brother's own settings tool sends. Checked on a QL-700.
 
-This works over USB only.
+This works over USB only: with the printer at the server, or at your own computer in the print mode **WebUSB
+(direct)**. If the printer still switches itself off, open the setting again: it shows what the printer has stored.
 
 ![Printer settings: the server's printers, a network printer by its address, the model](https://raw.githubusercontent.com/Z30-Z30/labelwerk/main/docs/screenshots/printer-settings.png)
 

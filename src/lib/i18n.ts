@@ -249,7 +249,7 @@ const de: Translations = {
   'printers.notSupported': 'Noch nicht unterstützt: P-touch-Bandgeräte (PT-Serie mit TZe-Bändern) und Drucker anderer Hersteller.',
   'printers.report': 'Du hast eines der ungetesteten Modelle? Eine Rückmeldung hilft, die Liste zu vervollständigen:',
   'printer.autoOff': 'Automatisches Ausschalten',
-  'printer.autoOffHint': 'Nach dieser Zeit ohne Auftrag schaltet sich der Drucker selbst aus und ist für den Server unsichtbar, bis jemand die Einschalttaste drückt. Die Einstellung wird im Drucker gespeichert. Brother dokumentiert den Befehl dafür nicht; es ist derselbe, den Brothers eigenes Einstellprogramm sendet.',
+  'printer.autoOffHint': 'Nach dieser Zeit ohne Auftrag schaltet sich der Drucker selbst aus und ist nicht mehr erreichbar, bis jemand die Einschalttaste drückt. Die Einstellung wird im Drucker gespeichert. Brother dokumentiert den Befehl dafür nicht; es ist derselbe, den Brothers eigenes Einstellprogramm sendet.',
   'printer.autoOffNever': 'Nie ausschalten',
   'printer.autoOffMinutes': 'Nach {count} Minuten',
   'printer.autoOffReading': 'Wird vom Drucker gelesen …',

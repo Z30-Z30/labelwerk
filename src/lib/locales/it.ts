@@ -217,7 +217,7 @@ const translations: Record<string, string> = {
   "printers.notSupported": "Non ancora supportate: le etichettatrici a nastro P-touch (serie PT con nastri TZe) e le stampanti di altri produttori.",
   "printers.report": "Hai uno dei modelli non testati? Una segnalazione aiuta a completare l’elenco:",
   "printer.autoOff": "Spegnimento automatico",
-  "printer.autoOffHint": "Dopo questo tempo senza lavori la stampante si spegne da sola e il server non la vede finché qualcuno non preme il tasto di accensione. L'impostazione viene salvata nella stampante. Brother non documenta questo comando; è lo stesso inviato dallo strumento di impostazione di Brother.",
+  "printer.autoOffHint": "Dopo questo tempo senza lavori la stampante si spegne da sola e non è più raggiungibile finché qualcuno non preme il tasto di accensione. L'impostazione viene salvata nella stampante. Brother non documenta questo comando; è lo stesso inviato dallo strumento di impostazione di Brother.",
   "printer.autoOffNever": "Non spegnere mai",
   "printer.autoOffMinutes": "Dopo {count} minuti",
   "printer.autoOffReading": "Lettura dalla stampante …",

@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect, useRef } from 'react'
 import type { PrinterState } from '../types'
 import {
   connectPrinter, disconnectPrinter, sendData, requestStatus, waitForPrintResult,
+  readAutoPowerOff, writeAutoPowerOff,
   isWebUSBSupported, BROTHER_VENDOR_ID, type PrinterStatusInfo, type PrintResult,
 } from '../lib/printer/webusb'
 import { findPrinterByProductId, type PrinterModel, type LoadedMedia } from '../lib/printer/labels'
@@ -37,6 +38,7 @@ export function usePrinter({ onPrinterDetected, onMediaChanged }: Options = {}) 
   const busyRef = useRef(false)
   const connectingRef = useRef<Promise<void> | null>(null)
   const statusRequestRef = useRef<Promise<PrinterStatusInfo | null> | null>(null)
+  const settingsQueueRef = useRef<Promise<unknown>>(Promise.resolve())
   const mediaRef = useRef<LoadedMedia | null>(null)
   const callbacksRef = useRef({ onPrinterDetected, onMediaChanged })
   useEffect(() => {
@@ -230,6 +232,33 @@ export function usePrinter({ onPrinterDetected, onMediaChanged }: Options = {}) 
     }
   }, [updateMedia])
 
+  /**
+   * The printer's auto power-off time in minutes (0 = never): read it, or
+   * with `minutes` store that first. Throws if the printer cannot be asked.
+   */
+  const autoPowerOff = useCallback((minutes?: number): Promise<number> => {
+    const ask = async () => {
+      // A status request that is under way finishes first
+      await statusRequestRef.current
+      const device = deviceRef.current
+      if (!device) throw new Error('Drucker nicht verbunden')
+      if (busyRef.current) throw new Error('Der Drucker ist gerade beschäftigt')
+
+      busyRef.current = true
+      try {
+        const stored = minutes === undefined ? await readAutoPowerOff(device) : await writeAutoPowerOff(device, minutes)
+        if (minutes !== undefined) logger.info('usb', `Abschaltzeit des Druckers: ${stored === 0 ? 'nie' : `${stored} Minuten`}`)
+        return stored
+      } finally {
+        busyRef.current = false
+      }
+    }
+    // One conversation at a time: a second question waits for the first
+    const answer = settingsQueueRef.current.then(ask, ask)
+    settingsQueueRef.current = answer.catch(() => {})
+    return answer
+  }, [])
+
   return {
     ...state,
     detectedModel,
@@ -238,6 +267,7 @@ export function usePrinter({ onPrinterDetected, onMediaChanged }: Options = {}) 
     disconnect,
     print,
     checkStatus,
+    autoPowerOff,
     isSupported: isWebUSBSupported(),
   }
 }

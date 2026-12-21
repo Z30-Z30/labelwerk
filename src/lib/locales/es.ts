@@ -217,7 +217,7 @@ const translations: Record<string, string> = {
   "printers.notSupported": "Todavía no compatibles: las rotuladoras de cinta P-touch (serie PT con cintas TZe) y las impresoras de otros fabricantes.",
   "printers.report": "¿Tienes uno de los modelos sin probar? Un aviso ayuda a completar la lista:",
   "printer.autoOff": "Apagado automático",
-  "printer.autoOffHint": "Pasado este tiempo sin trabajos, la impresora se apaga sola y el servidor no la ve hasta que alguien pulsa su botón de encendido. El ajuste se guarda en la impresora. Brother no documenta este comando; es el mismo que envía la herramienta de ajustes de Brother.",
+  "printer.autoOffHint": "Pasado este tiempo sin trabajos, la impresora se apaga sola y no se puede acceder a ella hasta que alguien pulsa su botón de encendido. El ajuste se guarda en la impresora. Brother no documenta este comando; es el mismo que envía la herramienta de ajustes de Brother.",
   "printer.autoOffNever": "No apagar nunca",
   "printer.autoOffMinutes": "Tras {count} minutos",
   "printer.autoOffReading": "Leyendo de la impresora …",

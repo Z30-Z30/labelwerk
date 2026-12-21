@@ -21,6 +21,7 @@
   <Screenshot>https://raw.githubusercontent.com/Z30-Z30/labelwerk/main/docs/screenshots/device-labels.png</Screenshot>
   <Screenshot>https://raw.githubusercontent.com/Z30-Z30/labelwerk/main/docs/screenshots/printer-settings.png</Screenshot>
   <Changes>### 2026-12-21
+- Auto power-off: more careful conversation with the printer, checked on a QL-700; also in the print mode WebUSB (direct)
 - Network printers (LAN / Wi-Fi): enter the address under Settings, Printer, or list them in the template
 - All 18 QL models get their own print job, including the wide and the black/red models; list under Settings, Printer
 - Corrected roll numbers DK-11234, DK-11240, DK-11241

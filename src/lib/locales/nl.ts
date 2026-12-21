@@ -217,7 +217,7 @@ const translations: Record<string, string> = {
   "printers.notSupported": "Nog niet ondersteund: P-touch-tapeprinters (PT-serie met TZe-tapes) en printers van andere fabrikanten.",
   "printers.report": "Heb je een van de ongeteste modellen? Een melding helpt de lijst compleet te maken:",
   "printer.autoOff": "Automatisch uitschakelen",
-  "printer.autoOffHint": "Na deze tijd zonder opdracht schakelt de printer zichzelf uit en ziet de server hem niet meer tot iemand op de aan-uitknop drukt. De instelling wordt in de printer opgeslagen. Brother documenteert deze opdracht niet; het is dezelfde die Brothers eigen instelprogramma verstuurt.",
+  "printer.autoOffHint": "Na deze tijd zonder opdracht schakelt de printer zichzelf uit en is hij niet meer bereikbaar tot iemand op de aan-uitknop drukt. De instelling wordt in de printer opgeslagen. Brother documenteert deze opdracht niet; het is dezelfde die Brothers eigen instelprogramma verstuurt.",
   "printer.autoOffNever": "Nooit uitschakelen",
   "printer.autoOffMinutes": "Na {count} minuten",
   "printer.autoOffReading": "Wordt uit de printer gelezen …",

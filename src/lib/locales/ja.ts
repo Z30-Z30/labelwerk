@@ -217,7 +217,7 @@ const translations: Record<string, string> = {
   "printers.notSupported": "未対応: P-touch のテープ式ラベルライター(TZe テープを使う PT シリーズ)と、他社製プリンター。",
   "printers.report": "未テストの機種をお持ちですか? ご報告いただけると一覧の充実に役立ちます:",
   "printer.autoOff": "自動電源オフ",
-  "printer.autoOffHint": "ジョブがないままこの時間が過ぎると、プリンターは自動的に電源が切れ、電源ボタンを押すまでサーバーから見えなくなります。設定はプリンター本体に保存されます。このコマンドは Brother の資料には記載されていませんが、Brother 純正の設定ツールが送るものと同じです。",
+  "printer.autoOffHint": "ジョブがないままこの時間が過ぎると、プリンターは自動的に電源が切れ、電源ボタンを押すまで接続できなくなります。設定はプリンター本体に保存されます。このコマンドは Brother の資料には記載されていませんが、Brother 純正の設定ツールが送るものと同じです。",
   "printer.autoOffNever": "切らない",
   "printer.autoOffMinutes": "{count} 分後",
   "printer.autoOffReading": "プリンターから読み取り中…",

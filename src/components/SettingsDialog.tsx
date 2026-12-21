@@ -3,8 +3,9 @@ import { X, Settings, Info, Usb, Network } from 'lucide-react'
 import { PRINTER_MODELS, type PrinterModel } from '../lib/printer/labels'
 import {
   getNetworkUrl, setNetworkUrl, getUsbPath, setUsbPath, testConnection, discoverDevices, readPrinterSettings, writePrinterSettings,
-  checkPrinter, isNetworkPrinter, networkPrinterPath, type DiscoveredDevice,
+  checkPrinter, isNetworkPrinter, networkPrinterPath, type DiscoveredDevice, type PrinterOwnSettings,
 } from '../lib/printer/networkPrint'
+import { AUTO_POWER_OFF_MINUTES } from '../lib/printer/webusb'
 import { UsbDeviceScanner } from './Printer/UsbDeviceScanner'
 import { SupportedPrinters } from './Printer/SupportedPrinters'
 import { LogViewer } from './LogViewer'
@@ -32,9 +33,11 @@ interface Props {
   onPrinterConnect: (device?: USBDevice) => void
   isWebUsbSupported: boolean
   printerDevice: USBDevice | null
+  /** Direct USB: read the printer's auto power-off time, or with `minutes` store it first */
+  printerAutoPowerOff: (minutes?: number) => Promise<number>
 }
 
-export function SettingsDialog({ onClose, settings, onSettingsChange, printer, onPrinterChange, dark, darkPreference, onDarkPreferenceChange, printMode, onPrintModeChange, printerConnected, onPrinterConnect, isWebUsbSupported, printerDevice }: Props) {
+export function SettingsDialog({ onClose, settings, onSettingsChange, printer, onPrinterChange, dark, darkPreference, onDarkPreferenceChange, printMode, onPrintModeChange, printerConnected, onPrinterConnect, isWebUsbSupported, printerDevice, printerAutoPowerOff }: Props) {
   const { t } = useTranslation()
   const [local, setLocal] = useState<AppSettings>(settings)
   const [tab, setTab] = useState<'general' | 'printer' | 'editor' | 'print' | 'log' | 'about'>('general')
@@ -235,6 +238,9 @@ export function SettingsDialog({ onClose, settings, onSettingsChange, printer, o
                         onPrinterConnect(device)
                       }}
                     />
+                    {printerConnected && printerDevice && (
+                      <AutoPowerOff key={printerDevice.serialNumber ?? printerDevice.productId} direct={printerAutoPowerOff} />
+                    )}
                   </div>
                 )}
 
@@ -532,8 +538,12 @@ type AutoOffState =
   | { status: 'ready'; stored: number; choices: number[] }
   | { status: 'failed'; message: string }
 
-/** When the printer switches itself off: a setting the printer itself keeps */
-function AutoPowerOff() {
+/**
+ * When the printer switches itself off: a setting the printer itself keeps.
+ * With `direct` it is read and stored over the browser's own USB connection,
+ * otherwise through the server.
+ */
+function AutoPowerOff({ direct }: { direct?: (minutes?: number) => Promise<number> }) {
   const { t } = useTranslation()
   const [state, setState] = useState<AutoOffState>({ status: 'reading' })
   const [attempt, setAttempt] = useState(0)
@@ -543,11 +553,14 @@ function AutoPowerOff() {
 
   useEffect(() => {
     let cancelled = false
-    readPrinterSettings()
+    const reading: Promise<PrinterOwnSettings> = direct
+      ? direct().then(autoPowerOff => ({ autoPowerOff, autoPowerOffChoices: AUTO_POWER_OFF_MINUTES }))
+      : readPrinterSettings()
+    reading
       .then((settings) => { if (!cancelled) setState({ status: 'ready', stored: settings.autoPowerOff, choices: settings.autoPowerOffChoices }) })
       .catch((error: unknown) => { if (!cancelled) setState({ status: 'failed', message: error instanceof Error ? error.message : String(error) }) })
     return () => { cancelled = true }
-  }, [attempt])
+  }, [attempt, direct])
 
   const retry = () => { setState({ status: 'reading' }); setAttempt(n => n + 1) }
 
@@ -555,7 +568,9 @@ function AutoPowerOff() {
     if (state.status !== 'ready' || chosen === null) return
     setSaving(true)
     try {
-      const settings = await writePrinterSettings(chosen)
+      const settings = direct
+        ? { autoPowerOff: await direct(chosen), autoPowerOffChoices: AUTO_POWER_OFF_MINUTES }
+        : await writePrinterSettings(chosen)
       setState({ status: 'ready', stored: settings.autoPowerOff, choices: settings.autoPowerOffChoices })
       setChosen(null)
       setSaved(true)

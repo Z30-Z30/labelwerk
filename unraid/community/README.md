@@ -53,8 +53,9 @@ wget -O /boot/config/plugins/dockerMan/templates-user/my-labelwerk.xml \
 
 ![Printer settings: the server's printers, a network printer by its address, the model](https://raw.githubusercontent.com/Z30-Z30/labelwerk/main/docs/screenshots/printer-settings.png)
 
-A QL printer switches itself off after an hour without a job and then disappears from USB. **Settings → Printer → Auto
-power-off** changes that time or switches it off; the value is stored in the printer (over USB only).
+A QL printer switches itself off after an hour without a job and then disappears from USB. Under **Settings → Printer →
+Auto power-off** choose **Never switch off** and press **Save in the printer**; the value is stored in the printer
+(over USB only, checked on a QL-700). Nothing changes before that button is pressed.
 
 ### With Home Assistant
 

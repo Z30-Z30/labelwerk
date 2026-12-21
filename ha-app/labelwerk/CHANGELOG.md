@@ -1,3 +1,15 @@
+## 0.3.1
+
+- **Auto power-off, checked on a real QL-700:** the printer takes the value, reports it back and keeps it through
+  status requests and print jobs. Choose **Never switch off** under **Settings → Printer → Auto power-off** and press
+  **Save in the printer**; nothing is changed before that.
+- The setting is now also offered in the print mode **WebUSB (direct)**, for a printer plugged into your own computer
+  or Android phone.
+- More careful conversation with the printer: it is asked for its status first, and only its answer to the settings
+  question counts. Before, a leftover message from a finished print job could have been read as "never switch off".
+- The oldest models (QL-500, QL-550, QL-650TD, QL-1050) get the form of the command that brother_ql-inventree uses for
+  them (untested).
+
 ## 0.3.0
 
 - **Network printers:** printers with LAN or Wi-Fi (QL-580N, QL-710W, QL-720NW, QL-810W, QL-820NWB, QL-1060N,

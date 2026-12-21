@@ -217,7 +217,7 @@ const translations: Record<string, string> = {
   "printers.notSupported": "Not supported yet: P-touch tape printers (PT series with TZe tapes) and printers of other makers.",
   "printers.report": "Do you have one of the untested models? A report helps to complete the list:",
   "printer.autoOff": "Auto power-off",
-  "printer.autoOffHint": "After this time without a job the printer switches itself off and the server cannot see it until someone presses its power button. The setting is stored in the printer. Brother does not document the command for it; it is the one Brother's own settings tool sends.",
+  "printer.autoOffHint": "After this time without a job the printer switches itself off and cannot be reached until someone presses its power button. The setting is stored in the printer. Brother does not document the command for it; it is the one Brother's own settings tool sends.",
   "printer.autoOffNever": "Never switch off",
   "printer.autoOffMinutes": "After {count} minutes",
   "printer.autoOffReading": "Reading from the printer …",

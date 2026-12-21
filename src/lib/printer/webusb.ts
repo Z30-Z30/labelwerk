@@ -112,6 +112,58 @@ export async function requestStatus(device: USBDevice): Promise<PrinterStatusInf
   throw new Error('Der Drucker antwortet nicht auf die Statusabfrage')
 }
 
+// ── The setting the printer keeps: auto power-off ──
+// Brother's command reference does not list this command; it is the one
+// Brother's own settings tool sends ("ESC i U A"). The value counts in steps
+// of ten minutes, 0 switches the function off. The reply is a status packet
+// of the type F0 with the value in byte 30. Printers of the series "0"
+// (status byte 3) get one more byte, 00, as brother_ql-inventree does it.
+// The same conversation as in server/usbprint.py; checked on a QL-700.
+
+const STATUS_SETTING = 0xf0
+const SERIES_WITH_EXTRA_BYTE = 0x30
+const RASTER_MODE = [0x1b, 0x69, 0x61, 0x01]
+
+/** Times the printer may wait before it switches itself off, in minutes (0 = never) */
+export const AUTO_POWER_OFF_MINUTES = [0, 10, 20, 30, 40, 50, 60]
+
+function autoPowerOffCommand(series: number, steps?: number): number[] {
+  const extra = series === SERIES_WITH_EXTRA_BYTE ? [0x00] : []
+  return steps === undefined
+    ? [0x1b, 0x69, 0x55, 0x41, 0x01, ...extra]
+    : [0x1b, 0x69, 0x55, 0x41, 0x00, ...extra, steps]
+}
+
+/**
+ * Minutes without a job after which the printer switches itself off (0 = never).
+ * Must not be called while a label is printing.
+ */
+export async function readAutoPowerOff(device: USBDevice): Promise<number> {
+  // The status request clears what an earlier job left behind and tells the series
+  const status = await requestStatus(device)
+  const { outEp } = endpoints(device)
+  await device.transferOut(outEp.endpointNumber, new Uint8Array([...RASTER_MODE, ...autoPowerOffCommand(status.raw[3])]))
+  for (let i = 0; i < 8; i++) {
+    const packet = await readStatusPacket(device, 3000)
+    if (!packet) break
+    if (packet.length >= STATUS_SIZE && packet[18] === STATUS_SETTING) return packet[30] * 10
+  }
+  throw new Error('Der Drucker antwortet nicht auf die Frage nach seinen Einstellungen')
+}
+
+/** Store the auto power-off time in the printer; resolves with what the printer reports back. */
+export async function writeAutoPowerOff(device: USBDevice, minutes: number): Promise<number> {
+  if (!AUTO_POWER_OFF_MINUTES.includes(minutes)) throw new Error('Ungültige Abschaltzeit')
+  const status = await requestStatus(device)
+  const { outEp } = endpoints(device)
+  await device.transferOut(outEp.endpointNumber, new Uint8Array([...RASTER_MODE, ...autoPowerOffCommand(status.raw[3], minutes / 10)]))
+  await new Promise(resolve => window.setTimeout(resolve, 400))
+  // Believe only what the printer reports back
+  const stored = await readAutoPowerOff(device)
+  if (stored !== minutes) throw new Error('Der Drucker hat die Einstellung nicht übernommen')
+  return stored
+}
+
 export type PrintResult =
   | { outcome: 'done' }
   | { outcome: 'error'; status: PrinterStatusInfo }

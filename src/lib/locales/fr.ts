@@ -217,7 +217,7 @@ const translations: Record<string, string> = {
   "printers.notSupported": "Pas encore pris en charge : les étiqueteuses à ruban P-touch (série PT avec rubans TZe) et les imprimantes d’autres fabricants.",
   "printers.report": "Vous avez l’un des modèles non testés ? Un retour aide à compléter la liste :",
   "printer.autoOff": "Extinction automatique",
-  "printer.autoOffHint": "Après ce délai sans travail, l'imprimante s'éteint d'elle-même et reste invisible pour le serveur jusqu'à ce que quelqu'un appuie sur son bouton d'alimentation. Le réglage est enregistré dans l'imprimante. Brother ne documente pas cette commande ; c'est celle qu'envoie l'outil de réglage de Brother.",
+  "printer.autoOffHint": "Après ce délai sans travail, l'imprimante s'éteint d'elle-même et reste injoignable jusqu'à ce que quelqu'un appuie sur son bouton d'alimentation. Le réglage est enregistré dans l'imprimante. Brother ne documente pas cette commande ; c'est celle qu'envoie l'outil de réglage de Brother.",
   "printer.autoOffNever": "Ne jamais éteindre",
   "printer.autoOffMinutes": "Après {count} minutes",
   "printer.autoOffReading": "Lecture depuis l'imprimante …",

@@ -70,7 +70,8 @@ Good to know:
   reach each other; your phone only has to reach the server.
 - Over the network Labelwerk sends and does not listen: it cannot see which roll is loaded. Choose the roll that is
   really in the printer under **Label**. If it differs, the printer refuses the job and its light blinks red.
-- The auto power-off time of a printer can only be read and changed over USB.
+- The auto power-off time of a printer can only be read and changed over USB (printer at the server, or at your own
+  computer in the print mode **WebUSB (direct)**).
 - A printer that has switched itself off does not answer. Switch it on again, or lengthen its auto power-off time in
   the printer's own settings.
 

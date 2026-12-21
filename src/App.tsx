@@ -727,6 +727,7 @@ export default function App() {
             onPrinterConnect={printer.connect}
             isWebUsbSupported={printer.isSupported}
             printerDevice={printer.device}
+            printerAutoPowerOff={printer.autoPowerOff}
           />
         )}
       </Suspense>
