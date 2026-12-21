@@ -1,14 +1,17 @@
 /**
- * Network Print Bridge Client
+ * Printing through the server
  *
- * Sends print data to a local print bridge server via HTTP.
- * Used for Docker, VMs, Unraid where USB is passed through
- * to a bridge server running alongside the web app.
+ * Sends print data to the server the app came from (or another one) via HTTP.
+ * The server passes it on to a printer plugged into its machine (USB) or to a
+ * printer in the network (LAN / Wi-Fi) — a browser can do neither by itself
+ * from a phone or inside Home Assistant.
  *
- * Bridge server API:
- * The server is server/index.mjs (with server/printer.mjs).
+ * Server API (server/index.mjs with server/printer.mjs):
  *
- *   POST /print   — body: { data: base64, usbPath?: string }
+ *   POST /print   — body: { data: base64, usbPath?: string }; "usbPath" names the
+ *                   printer: "auto", a device of the server, or "tcp://address"
+ *   GET  /devices — the server's printers: { devices: […], network?: true }
+ *   GET  /printer-check?printer=…  — can the server reach that printer?
  *   GET  /status  — returns { connected: boolean, printer?: string }
  *   GET  /health  — returns 200 if server is running
  *   GET  /printer-settings  — settings stored in the printer: { autoPowerOff: minutes }
@@ -46,6 +49,21 @@ export function setUsbPath(path: string) {
   localStorage.setItem(USB_PATH_KEY, path)
 }
 
+/** A printer the server reaches over the network ("tcp://192.168.1.50") */
+export function isNetworkPrinter(path: string): boolean {
+  return /^tcp:\/\//i.test(path)
+}
+
+/**
+ * What someone typed as a printer's address → "tcp://host[:port]", or null if
+ * it cannot be one. The server checks it again.
+ */
+export function networkPrinterPath(input: string): string | null {
+  const address = input.trim().replace(/^tcp:\/\//i, '')
+  if (!address || /[\s/?#@]/.test(address)) return null
+  return `tcp://${address.toLowerCase()}`
+}
+
 export async function testConnection(url?: string): Promise<{ ok: boolean; message: string }> {
   const baseUrl = url ?? getNetworkUrl()
   try {
@@ -75,24 +93,49 @@ export function bytesToBase64(data: Uint8Array): string {
   return btoa(binary)
 }
 
-export async function networkPrint(data: Uint8Array, url?: string, usbPath?: string): Promise<void> {
-  const baseUrl = url ?? getNetworkUrl()
-  const path = usbPath ?? getUsbPath()
+// A network printer gets all copies over one connection, as far as that stays
+// a reasonable amount of data: it may not take a second connection while it prints.
+const MAX_BATCH_BYTES = 4 * 1024 * 1024
 
-  const base64 = bytesToBase64(data)
-
-  logger.info('print', `Netzwerk-Druck an ${baseUrl} (${data.length} Bytes, USB: ${path})`)
-
+async function sendJob(baseUrl: string, path: string, data: Uint8Array): Promise<void> {
   const res = await fetch(`${baseUrl}/print`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ data: base64, usbPath: path }),
-    signal: AbortSignal.timeout(30000),
+    body: JSON.stringify({ data: bytesToBase64(data), usbPath: path }),
+    signal: AbortSignal.timeout(90000),
   })
-
   if (!res.ok) throw new Error(await problem(res))
+}
 
-  logger.info('print', 'Netzwerk-Druckauftrag erfolgreich')
+/** Print `copies` labels through the server */
+export async function networkPrint(data: Uint8Array, copies: number = 1, url?: string, usbPath?: string): Promise<void> {
+  const baseUrl = url ?? getNetworkUrl()
+  const path = usbPath ?? getUsbPath()
+
+  logger.info('print', `Druck über den Server ${baseUrl} (${copies} x ${data.length} Bytes, Drucker: ${path})`)
+
+  const perRequest = isNetworkPrinter(path) ? Math.max(1, Math.min(copies, Math.floor(MAX_BATCH_BYTES / data.length))) : 1
+  for (let done = 0; done < copies; done += perRequest) {
+    const count = Math.min(perRequest, copies - done)
+    let job = data
+    if (count > 1) {
+      job = new Uint8Array(data.length * count)
+      for (let i = 0; i < count; i++) job.set(data, i * data.length)
+    }
+    await sendJob(baseUrl, path, job)
+  }
+
+  logger.info('print', 'Druckauftrag vom Server angenommen')
+}
+
+/** Ask the server whether it reaches the printer; throws with the reason if not */
+export async function checkPrinter(path: string, url?: string): Promise<string> {
+  const baseUrl = url ?? getNetworkUrl()
+  const res = await fetch(`${baseUrl}/printer-check?printer=${encodeURIComponent(path)}`, { signal: AbortSignal.timeout(15000) })
+  // A server from before network printing answers with the app's page
+  if (res.ok && !res.headers.get('content-type')?.includes('json')) throw new Error(t('printer.error.server-too-old'))
+  if (!res.ok) throw new Error(await problem(res))
+  return ((await res.json()) as { printer?: string }).printer ?? path
 }
 
 /** What went wrong, as the server explains it ({ error: "…", code: "…" }) */
@@ -141,6 +184,8 @@ export interface DiscoveredDevice {
   vendorId?: number
   productId?: number
   model?: string
+  /** How the server reaches it; servers from before network printing do not say */
+  kind?: 'usb' | 'network'
 }
 
 export async function discoverDevices(url?: string): Promise<DiscoveredDevice[]> {

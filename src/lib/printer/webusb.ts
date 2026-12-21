@@ -1,3 +1,5 @@
+import { findPrinterByProductId } from './models'
+
 const BROTHER_VENDOR_ID = 0x04f9
 
 /**
@@ -93,11 +95,12 @@ async function readStatusPacket(device: USBDevice, timeoutMs: number): Promise<U
 export async function requestStatus(device: USBDevice): Promise<PrinterStatusInfo> {
   const { outEp } = endpoints(device)
 
-  // 200 x "invalid command" + initialize clear whatever a failed or cut-off
+  // 200 (QL-800 series: 400) x "invalid command" + initialize clear whatever a failed or cut-off
   // job left behind (otherwise the request below could be read as print
   // data), then ESC i S asks for the status.
-  const request = new Uint8Array(200 + 5)
-  request.set([0x1b, 0x40, 0x1b, 0x69, 0x53], 200)
+  const invalidate = findPrinterByProductId(device.productId)?.invalidateBytes ?? 200
+  const request = new Uint8Array(invalidate + 5)
+  request.set([0x1b, 0x40, 0x1b, 0x69, 0x53], invalidate)
   await device.transferOut(outEp.endpointNumber, request)
 
   // Skip messages left over from an earlier job until the reply arrives

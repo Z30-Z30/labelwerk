@@ -2,6 +2,9 @@ configuration:
   print_server:
     name: "Print server"
     description: "Address of another installation of this editor that has the printer plugged in, for example the Docker container on a NAS: http://192.168.1.20:8080. Leave empty when the printer is plugged into the Home Assistant device itself."
+  network_printers:
+    name: "Network printers"
+    description: "Printers with LAN or Wi-Fi, separated by commas, each as an address or as Name=address, for example: Office=192.168.1.50, Store=192.168.1.51. They appear in the editor's printer list. Leave empty if you have none, or enter a single printer in the editor itself under Settings, Printer."
   direct_access:
     name: "Direct access without sign-in"
     description: "Also answer on the port set under Network. There is no sign-in on that address: everyone in your network can open the editor, read the device list and print."

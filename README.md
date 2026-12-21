@@ -3,8 +3,10 @@
 A label editor for Brother QL label printers that runs in the browser: text, pictures, shapes, barcodes and QR codes,
 35 ready-made templates, saved labels in tabs, and labels for Home Assistant devices.
 
-- **Print** from a computer over USB (WebUSB, Chromium browsers), or from any device in the network through a printer
-  plugged into the server.
+- **Print** without a driver: from any device in the network through the server, on a printer plugged into it (USB)
+  or on a network printer (LAN / Wi-Fi), or from a computer straight over USB (WebUSB, Chromium browsers).
+- **18 printer models** of the Brother QL series, from the QL-500 to the QL-1115NWB, including the wide and the
+  black/red models: [which printers, which rolls, and what has been tested](docs/printers.md).
 - **Device labels**: pick a device or an entity from Home Assistant and get a label with its name, IP and MAC address
   and a QR code.
 - **Scanner**: reads existing codes (QR, Data Matrix, Aztec, PDF417, EAN/UPC, Code 128 and more) at any angle, from the
@@ -20,7 +22,7 @@ Not affiliated with Brother Industries. "Brother", "P-touch" and "QL" are tradem
 |---|---|
 | ![Template gallery](docs/screenshots/templates.png) | ![Pick a device, tick the details, get a label with a QR code](docs/screenshots/device-labels.png) |
 | **Barcodes and QR codes** | **Printer settings** |
-| ![Code dialog with the list of code types](docs/screenshots/codes.png) | ![Printer settings with the auto power-off time](docs/screenshots/printer-settings.png) |
+| ![Code dialog with the list of code types](docs/screenshots/codes.png) | ![Printer settings: the server's printers, a network printer by its address, the model](docs/screenshots/printer-settings.png) |
 
 On a phone, also inside the Home Assistant app:
 
@@ -29,6 +31,16 @@ On a phone, also inside the Home Assistant app:
 | ![Editor on a phone](docs/screenshots/phone-editor.png) | ![Properties panel on a phone](docs/screenshots/phone-properties.png) | ![Tools panel on a phone](docs/screenshots/phone-tools.png) |
 
 The screenshots show sample data.
+
+## Printers
+
+Brother QL-500, QL-550, QL-560, QL-570, QL-580N, QL-600, QL-650TD, **QL-700**, QL-710W, QL-720NW, QL-800, QL-810W,
+QL-820NWB, QL-1050, QL-1060N, QL-1100, QL-1110NWB and QL-1115NWB – over USB, LAN or Wi-Fi.
+
+Labelwerk is developed and tested with a QL-700. The other models get the print job their documentation asks for,
+checked byte for byte against the open-source project brother_ql, but have not been printed on yet.
+**[The full list](docs/printers.md)** shows each model's connections and rolls, how to set up a network printer, what
+is not supported yet (P-touch tape printers, other makers) and how to report a test.
 
 ## Install
 
@@ -47,8 +59,8 @@ The packaging lives in [ha-app/](ha-app/README.md) and [unraid/](unraid/README.m
 ## The server
 
 `server/index.mjs` is a small Node server without dependencies. It serves the built app, lists Home Assistant's devices
-for device labels (read-only) and takes print jobs for a printer on its machine, or passes them on to another
-installation that has the printer.
+for device labels (read-only) and takes print jobs for a printer on its machine or in the network, or passes them on
+to another installation that has the printer.
 
 | Variable | Meaning |
 |---|---|
@@ -56,6 +68,8 @@ installation that has the printer.
 | `HA_URL`, `HA_TOKEN` | Address and long-lived access token of Home Assistant; not needed as a Home Assistant app |
 | `HA_PUBLIC_URL` | Optional: address of Home Assistant as phones reach it, for links in QR codes |
 | `PRINTER_DEVICE` | Optional: printer device; default is the first `/dev/usb/lp*`, else the USB bus |
+| `NETWORK_PRINTERS` | Optional: printers with LAN or Wi-Fi, separated by commas, each `address` or `Name=address` |
+| `NETWORK_PRINTERS_ONLY` | Optional: `true` prints on no other network address than those ([details](docs/printers.md#network-printers-lan--wi-fi)) |
 | `PRINT_SERVER` | Optional: address of another installation that has the printer |
 
 The server has no sign-in of its own. Inside Home Assistant it only answers the Supervisor, which checks the sign-in;
@@ -69,6 +83,9 @@ switched on after the container has started:
 ```sh
 docker run -d -p 8080:8080 -v /dev/usb:/dev/usb --device-cgroup-rule="c 180:* rmw" ghcr.io/z30-z30/labelwerk
 ```
+
+A network printer needs none of this: enter its address under **Settings → Printer → Network printer**, or list it in
+`NETWORK_PRINTERS`.
 
 The label selected in the editor has to match the roll in the printer; otherwise the printer refuses the job.
 

@@ -19,7 +19,8 @@ without a token, and the options `print_server` and `direct_access` are applied.
 - Web interface through Home Assistant ingress (sidebar). The port 8080 is off by default, because there is no sign-in
   on it; it needs both the port under **Network** and the option **Direct access**.
 - Devices and entities come from Home Assistant's WebSocket API through the Supervisor (`homeassistant_api: true`).
-- Printer: a Brother QL on the Home Assistant device (`usb: true`), or print jobs are passed on to another installation
+- Printer: a Brother QL on the Home Assistant device (`usb: true`), a network printer the device reaches
+  (`network_printers`, or an address entered in the app), or print jobs are passed on to another installation
   (`print_server`).
 - Nothing is stored on the server. Labels live in the browser of whoever makes them.
 

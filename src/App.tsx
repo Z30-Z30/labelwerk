@@ -5,9 +5,11 @@ import { loadSettings, type AppSettings } from './lib/settings'
 import { useDarkMode } from './hooks/useDarkMode'
 import type { LabelSize, Project, Template } from './types'
 import {
-  DEFAULT_LABEL_SIZE, DEFAULT_PRINTER, DISPLAY_SCALE,
+  DEFAULT_LABEL_SIZE, DISPLAY_SCALE,
   labelMatchesMedia, findLabelForMedia, resolveLabelSize, type PrinterModel, type LoadedMedia,
 } from './lib/printer/labels'
+import { loadPrinterModel, savePrinterModel, findPrinterByProductId } from './lib/printer/models'
+import { discoverDevices, getUsbPath, isNetworkPrinter } from './lib/printer/networkPrint'
 import { describeMedia, isNoMedia } from './lib/printer/describeMedia'
 import { saveTemplate, generateId } from './lib/templates/store'
 import { buildTemplateContent } from './lib/templates/apply'
@@ -57,7 +59,12 @@ export default function App() {
   const { t } = useTranslation()
   const [canvas, setCanvas] = useState<fabric.Canvas | null>(null)
   const [labelSize, setLabelSize] = useState<LabelSize>(DEFAULT_LABEL_SIZE)
-  const [printerModel, setPrinterModel] = useState<PrinterModel>(DEFAULT_PRINTER)
+  const [printerModel, setPrinterModelState] = useState<PrinterModel>(loadPrinterModel)
+  // Remembered: a network printer cannot say which model it is
+  const setPrinterModel = useCallback((model: PrinterModel) => {
+    setPrinterModelState(model)
+    savePrinterModel(model)
+  }, [])
   const darkMode = useDarkMode()
   const { dark, toggle: toggleDark } = darkMode
   const [canvasBgColor, setCanvasBgColor] = useState('#ffffff')
@@ -81,6 +88,20 @@ export default function App() {
       .catch(() => { /* no server behind the app */ })
     return () => { cancelled = true }
   }, [])
+  // Printing through the server on a USB printer: that printer says which model it is
+  useEffect(() => {
+    if (printMode !== 'network') return
+    const chosen = getUsbPath()
+    if (isNetworkPrinter(chosen)) return
+    let cancelled = false
+    discoverDevices().then((devices) => {
+      if (cancelled) return
+      const device = chosen === 'auto' ? devices[0] : devices.find(candidate => candidate.path === chosen)
+      const model = device?.productId ? findPrinterByProductId(device.productId) : undefined
+      if (model) setPrinterModel(model)
+    })
+    return () => { cancelled = true }
+  }, [printMode, setPrinterModel])
   const [showSettings, setShowSettings] = useState(false)
   const [appSettings, setAppSettings] = useState<AppSettings>(loadSettings)
   const [selectedObject, setSelectedObject] = useState<fabric.FabricObject | null>(null)
@@ -673,6 +694,7 @@ export default function App() {
             onPrint={printer.print}
             onPrinted={handlePrinted}
             printMode={printMode}
+            printer={printerModel}
             detectedModel={printer.detectedModel?.name}
             onOpenSettings={() => { setShowPrint(false); setShowSettings(true) }}
             onSelectLabel={handleLabelSizeChange}

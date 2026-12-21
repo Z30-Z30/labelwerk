@@ -13,6 +13,7 @@ if [ -f "$OPTIONS" ]; then
   export INGRESS=true
   export DIRECT_ACCESS="$(opt direct_access false)"
   export PRINT_SERVER="$(opt print_server "")"
+  export NETWORK_PRINTERS="$(opt network_printers "")"
 fi
 
 if [ "$(id -u)" = "0" ]; then

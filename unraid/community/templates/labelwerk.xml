@@ -9,7 +9,7 @@
   <Privileged>false</Privileged>
   <Support>https://github.com/Z30-Z30/labelwerk/issues</Support>
   <Project>https://github.com/Z30-Z30/labelwerk</Project>
-  <Overview>Label editor for Brother QL label printers, in the browser: text, pictures, barcodes and QR codes, 35 ready-made templates, saved labels in tabs, a scanner for existing codes. Prints on a Brother QL plugged into the server over USB, from any device in the network. With Home Assistant it makes device labels: pick a device or entity and get a label with its name, IP and MAC address and a QR code. Eight languages. Note: there is no sign-in; do not expose the port to the internet without one in front of it.</Overview>
+  <Overview>Label editor for Brother QL label printers, in the browser: text, pictures, barcodes and QR codes, 35 ready-made templates, saved labels in tabs, a scanner for existing codes. Prints on a Brother QL plugged into the server over USB or reachable in the network (LAN / Wi-Fi), from any device in the network. 18 models from the QL-500 to the QL-1115NWB; tested with a QL-700. With Home Assistant it makes device labels: pick a device or entity and get a label with its name, IP and MAC address and a QR code. Eight languages. Note: there is no sign-in; do not expose the port to the internet without one in front of it.</Overview>
   <Category>Productivity: Tools:Utilities HomeAutomation:</Category>
   <WebUI>http://[IP]:[PORT:8080]/</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/Z30-Z30/unraid-templates/main/templates/labelwerk.xml</TemplateURL>
@@ -20,17 +20,23 @@
   <Screenshot>https://raw.githubusercontent.com/Z30-Z30/labelwerk/main/docs/screenshots/templates.png</Screenshot>
   <Screenshot>https://raw.githubusercontent.com/Z30-Z30/labelwerk/main/docs/screenshots/device-labels.png</Screenshot>
   <Screenshot>https://raw.githubusercontent.com/Z30-Z30/labelwerk/main/docs/screenshots/printer-settings.png</Screenshot>
-  <Changes>### 2026-12-20
+  <Changes>### 2026-12-21
+- Network printers (LAN / Wi-Fi): enter the address under Settings, Printer, or list them in the template
+- All 18 QL models get their own print job, including the wide and the black/red models; list under Settings, Printer
+- Corrected roll numbers DK-11234, DK-11240, DK-11241
+
+### 2026-12-20
 - Auto power-off time of the printer can be set under Settings, Printer
 - Phone layout reworked: zoom buttons, two-finger zoom, panels no longer cover the label
 - Initial release</Changes>
   <License>MIT</License>
-  <Date>2026-12-20</Date>
+  <Date>2026-12-21</Date>
   <ExtraParams>--device-cgroup-rule="c 180:* rmw" --device-cgroup-rule="c 189:* rmw"</ExtraParams>
-  <Requires>A Brother QL label printer plugged into the server over USB (optional: without one, the editor still prints from a computer's browser over USB).</Requires>
+  <Requires>A Brother QL label printer plugged into the server over USB or connected to the network (optional: without one, the editor still prints from a computer's browser over USB).</Requires>
   <Config Name="Web interface" Target="8080" Default="8080" Mode="tcp" Description="Port of the editor" Type="Port" Display="always" Required="true" Mask="false">8080</Config>
   <Config Name="Printer (USB)" Target="/dev/usb" Default="/dev/usb" Mode="rw" Description="Holds the printer as lp0 once it is switched on. Leave as it is." Type="Path" Display="always" Required="false" Mask="false">/dev/usb</Config>
   <Config Name="USB bus (fallback)" Target="/dev/bus/usb" Default="/dev/bus/usb" Mode="rw" Description="Only used when the server does not create /dev/usb/lp0" Type="Path" Display="advanced" Required="false" Mask="false">/dev/bus/usb</Config>
+  <Config Name="Network printers" Target="NETWORK_PRINTERS" Default="" Mode="" Description="Optional, for printers with LAN or Wi-Fi: addresses separated by commas, each as address or Name=address. For example Office=192.168.1.50" Type="Variable" Display="always" Required="false" Mask="false"></Config>
   <Config Name="Home Assistant: address" Target="HA_URL" Default="" Mode="" Description="Optional, for device labels. For example http://192.168.1.10:8123 (as the server reaches it)" Type="Variable" Display="always" Required="false" Mask="false"></Config>
   <Config Name="Home Assistant: token" Target="HA_TOKEN" Default="" Mode="" Description="Long-lived access token (Home Assistant: profile, Security)" Type="Variable" Display="always" Required="false" Mask="true"></Config>
   <Config Name="Home Assistant: address for phones" Target="HA_PUBLIC_URL" Default="" Mode="" Description="Optional: address used for links in QR codes, if it differs from the one above" Type="Variable" Display="advanced" Required="false" Mask="false"></Config>

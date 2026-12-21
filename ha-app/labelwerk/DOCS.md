@@ -1,7 +1,8 @@
 # Labelwerk
 
 A label editor for Brother QL label printers: text, pictures, barcodes and QR codes, 35 ready-made templates, and
-labels for your Home Assistant devices.
+labels for your Home Assistant devices. It prints on 18 models from the QL-500 to the QL-1115NWB, over USB, LAN or
+Wi-Fi: [list of printers and rolls](https://github.com/Z30-Z30/labelwerk/blob/main/docs/printers.md).
 
 ## Set-up
 
@@ -14,7 +15,12 @@ There is no separate sign-in: the editor is only reachable through Home Assistan
 ## Where the printer is
 
 **Plugged into the Home Assistant device:** nothing to set up. Switch the printer on; in the editor the print mode
-**Network** is already selected.
+**Through the server** is already selected.
+
+**In the network (a model with LAN or Wi-Fi):** no cable is needed. In the editor open **Settings → Printer**, enter the
+printer's address under **Network printer (LAN / Wi-Fi)**, for example `192.168.1.50`, choose **Check** and **Use**,
+and select the printer's **Model** – a network printer does not report it. Give the printer a fixed address in your
+router. To offer printers to everybody without typing addresses, list them under **Configuration → Network printers**.
 
 **Plugged into another machine** (for example a NAS or an Unraid server running Labelwerk as a Docker container):
 
@@ -54,7 +60,9 @@ presses its power button. In the editor open **Settings → Printer → Auto pow
 switch off** and then **Save in the printer**. The value is stored in the printer. Brother does not document the
 command for this; it is the one Brother's own settings tool sends. Tested on a QL-700.
 
-![Printer settings with the auto power-off time](https://raw.githubusercontent.com/Z30-Z30/labelwerk/main/docs/screenshots/printer-settings.png)
+This works over USB only.
+
+![Printer settings: the server's printers, a network printer by its address, the model](https://raw.githubusercontent.com/Z30-Z30/labelwerk/main/docs/screenshots/printer-settings.png)
 
 ## On a phone
 
@@ -70,6 +78,7 @@ at the bottom, two fingers zoom and move the view, and the settings are behind t
 | Option | Default | Meaning |
 |---|---|---|
 | `print_server` | empty | Address of another installation of the editor that has the printer. Empty: the printer is plugged into the Home Assistant device. |
+| `network_printers` | empty | Printers with LAN or Wi-Fi, separated by commas, each `address` or `Name=address`, for example `Office=192.168.1.50`. |
 | `direct_access` | off | Also answer on the port set under **Network**. That address has no sign-in: everyone in your network can open the editor, read the device list and print. |
 
 ## Your labels
@@ -93,7 +102,8 @@ Assistant backups and do not follow you to another device.
   camera is not available, the scanner reads a photo of the code instead.
 - Printing straight from the browser over USB (WebUSB) does not work inside Home Assistant; print through the server as
   described above.
-- Developed and tested with a QL-700. Other QL models can be selected but have not been tested.
+- Developed and tested with a QL-700. The other 17 QL models get the print job their documentation asks for, but
+  nobody has printed on them with Labelwerk yet; reports are welcome.
 
 ## Language
 

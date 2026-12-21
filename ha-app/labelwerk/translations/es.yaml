@@ -2,6 +2,9 @@ configuration:
   print_server:
     name: "Servidor de impresión"
     description: "Dirección de otra instalación de este editor a la que está conectada la impresora, por ejemplo el contenedor Docker de un NAS: http://192.168.1.20:8080. Déjalo vacío si la impresora está conectada al propio dispositivo de Home Assistant."
+  network_printers:
+    name: "Impresoras de red"
+    description: "Impresoras con LAN o Wi-Fi, separadas por comas, cada una como dirección o como Nombre=dirección, por ejemplo: Oficina=192.168.1.50, Almacén=192.168.1.51. Aparecen en la lista de impresoras del editor. Déjalo vacío si no tienes ninguna; una sola impresora también se puede introducir en el propio editor, en Ajustes, Impresora."
   direct_access:
     name: "Acceso directo sin inicio de sesión"
     description: "Responder también en el puerto configurado en «Red». En esta dirección no hay inicio de sesión: cualquiera en tu red puede abrir el editor, leer la lista de dispositivos e imprimir."

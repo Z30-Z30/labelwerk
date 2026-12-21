@@ -2,16 +2,19 @@ import { useState, useEffect } from 'react'
 import type * as fabric from 'fabric'
 import { X, Printer, AlertTriangle, Info, Settings, Usb, Loader2 } from 'lucide-react'
 import type { LabelSize } from '../../types'
-import { getPrintGeometry, isDieCutLabel, labelMatchesMedia, findLabelForMedia, type LoadedMedia } from '../../lib/printer/labels'
+import {
+  getPrintGeometry, isDieCutLabel, isTwoColorLabel, mediaLengthMm, printerTakesLabel, labelMatchesMedia, findLabelForMedia,
+  type LoadedMedia, type PrinterModel,
+} from '../../lib/printer/labels'
 import {
   exportCanvasForPrint,
-  imageToMonochrome,
+  imageToPlanes,
   generateRasterCommands,
 } from '../../lib/printer/raster'
 import type { PrinterStatusInfo, PrintResult } from '../../lib/printer/webusb'
 import { describeMedia, isNoMedia } from '../../lib/printer/describeMedia'
 import { systemPrint } from '../../lib/printer/systemPrint'
-import { networkPrint } from '../../lib/printer/networkPrint'
+import { networkPrint, getUsbPath, isNetworkPrinter } from '../../lib/printer/networkPrint'
 import { useTranslation } from '../../hooks/useTranslation'
 
 // Mounted only while open: preview, copies and errors start fresh every time.
@@ -31,6 +34,8 @@ interface Props {
   /** Called after all copies were printed */
   onPrinted: (copies: number) => void
   printMode: 'webusb' | 'system' | 'network'
+  /** The model the job is made for: the connected printer's, or the one chosen in the settings */
+  printer: PrinterModel
   detectedModel?: string
   onOpenSettings: () => void
   /** Switch the editor to another label (used when the loaded roll differs) */
@@ -43,7 +48,7 @@ const CLEAR_ERROR_HINT = 'Blinkt die rote LED am Drucker weiter, den Drucker kur
 export function PrintDialog({
   onClose, canvas, labelSize, currentLengthMm,
   connected, connecting, onConnect, onCheckStatus, onPrint, onPrinted,
-  printMode, detectedModel, onOpenSettings, onSelectLabel,
+  printMode, printer, detectedModel, onOpenSettings, onSelectLabel,
 }: Props) {
   const { t } = useTranslation()
   const [copies, setCopies] = useState(1)
@@ -74,16 +79,23 @@ export function PrintDialog({
   const mediaMismatch = loadedMedia !== null && !noMedia && !labelMatchesMedia(labelSize, loadedMedia)
   const matchingLabel = mediaMismatch && loadedMedia ? findLabelForMedia(loadedMedia) : undefined
 
-  const canPrint = printMode === 'system' || printMode === 'network'
-    || (printMode === 'webusb' && connected && !mediaMismatch && !noMedia)
+  // A roll this model cannot take at all (too wide, or black/red on a one-colour printer)
+  const wrongPrinter = printMode !== 'system' && !printerTakesLabel(printer, labelSize)
+
+  const canPrint = printMode === 'system'
+    || (printMode === 'network' && !wrongPrinter)
+    || (printMode === 'webusb' && connected && !mediaMismatch && !noMedia && !wrongPrinter)
 
   const buildRasterCommands = (c: fabric.Canvas) => {
-    const geometry = getPrintGeometry(labelSize, currentLengthMm)
+    const geometry = getPrintGeometry(labelSize, currentLengthMm, printer)
     const imageData = exportCanvasForPrint(c, geometry)
+    // A black/red roll needs a job in two colours, even for a label without red
+    const planes = imageToPlanes(imageData, printer.twoColor && isTwoColorLabel(labelSize))
     return {
-      commands: generateRasterCommands(imageToMonochrome(imageData), {
+      commands: generateRasterCommands(planes, {
+        printer,
         labelWidthMm: labelSize.widthMm,
-        labelLengthMm: isDieCutLabel(labelSize) ? labelSize.heightMm : null,
+        labelLengthMm: isDieCutLabel(labelSize) ? mediaLengthMm(labelSize) : null,
         rasterLines: geometry.rasterLines,
         feedMarginDots: geometry.feedMarginDots,
       }),
@@ -100,7 +112,7 @@ export function PrintDialog({
       return
     }
 
-    if (printMode === 'webusb' && !canPrint) return
+    if (!canPrint) return
 
     setPrinting(true)
     setPrintError(null)
@@ -109,9 +121,7 @@ export function PrintDialog({
 
       // Network print mode
       if (printMode === 'network') {
-        for (let i = 0; i < copies; i++) {
-          await networkPrint(commands)
-        }
+        await networkPrint(commands, copies)
         onPrinted(copies)
         onClose()
         return
@@ -182,6 +192,11 @@ export function PrintDialog({
               {printMode === 'webusb' && !connected && (
                 <span className="ml-2 text-yellow-600 text-xs">⚠ {t('printer.disconnected')}</span>
               )}
+              {printMode === 'network' && (
+                <span className="ml-2 text-gray-500 dark:text-gray-400 text-xs">
+                  {printer.name}{isNetworkPrinter(getUsbPath()) ? ` · ${getUsbPath().replace(/^tcp:\/\//, '')}` : ''}
+                </span>
+              )}
             </div>
             <button
               onClick={onOpenSettings}
@@ -222,6 +237,13 @@ export function PrintDialog({
                   </button>
                 )}
               </div>
+            </div>
+          )}
+
+          {wrongPrinter && (
+            <div className="flex items-start gap-2 text-sm text-red-700 bg-red-50 rounded-lg p-3">
+              <AlertTriangle size={16} className="shrink-0 mt-0.5" />
+              <span>{t('printDialog.wrongPrinter', { printer: printer.name, label: `${labelSize.name} — ${labelSize.description}` })}</span>
             </div>
           )}
 

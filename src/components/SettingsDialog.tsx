@@ -1,8 +1,12 @@
 import { useState, useRef, useEffect } from 'react'
-import { X, Settings, Info } from 'lucide-react'
+import { X, Settings, Info, Usb, Network } from 'lucide-react'
 import { PRINTER_MODELS, type PrinterModel } from '../lib/printer/labels'
-import { getNetworkUrl, setNetworkUrl, getUsbPath, setUsbPath, testConnection, discoverDevices, readPrinterSettings, writePrinterSettings, type DiscoveredDevice } from '../lib/printer/networkPrint'
+import {
+  getNetworkUrl, setNetworkUrl, getUsbPath, setUsbPath, testConnection, discoverDevices, readPrinterSettings, writePrinterSettings,
+  checkPrinter, isNetworkPrinter, networkPrinterPath, type DiscoveredDevice,
+} from '../lib/printer/networkPrint'
 import { UsbDeviceScanner } from './Printer/UsbDeviceScanner'
+import { SupportedPrinters } from './Printer/SupportedPrinters'
 import { LogViewer } from './LogViewer'
 import { LOCALE_NAMES, setLocale as setI18nLocale, getLocale, type Locale } from '../lib/i18n'
 import { Logo } from './Logo'
@@ -254,6 +258,8 @@ export function SettingsDialog({ onClose, settings, onSettingsChange, printer, o
                 {printMode === 'network' && (
                   <NetworkSettings printer={printer} onPrinterChange={onPrinterChange} />
                 )}
+
+                <SupportedPrinters currentId={printer.id} />
               </div>
             </>
           )}
@@ -602,7 +608,7 @@ function AutoPowerOff() {
   )
 }
 
-// Network settings sub-component
+// Printing through the server: which server, and which of its printers
 function NetworkSettings({ printer, onPrinterChange }: { printer: PrinterModel; onPrinterChange: (p: PrinterModel) => void }) {
   const { t } = useTranslation()
   const [url, setUrl] = useState(getNetworkUrl())
@@ -610,41 +616,104 @@ function NetworkSettings({ printer, onPrinterChange }: { printer: PrinterModel; 
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null)
   const [testing, setTesting] = useState(false)
   const [devices, setDevices] = useState<DiscoveredDevice[]>([])
-  const [searching, setSearching] = useState(false)
+  const [searching, setSearching] = useState(true)
+  const [searched, setSearched] = useState(false)
+  const [address, setAddress] = useState(() => (isNetworkPrinter(getUsbPath()) ? getUsbPath().replace(/^tcp:\/\//i, '') : ''))
+  const [check, setCheck] = useState<{ ok: boolean; message: string } | null>(null)
+  const [checking, setChecking] = useState(false)
+
+  // The printer in use: the chosen one, or with "automatic" the server's first
+  const current = path === 'auto' ? devices[0] : devices.find(dev => dev.path === path)
+  const overNetwork = isNetworkPrinter(path) || current?.kind === 'network'
+
+  const search = async (serverUrl: string) => {
+    setSearching(true)
+    const found = await discoverDevices(serverUrl)
+    setDevices(found)
+    setSearching(false)
+    setSearched(true)
+  }
+
+  // Show right away what the server has
+  useEffect(() => {
+    let cancelled = false
+    discoverDevices(getNetworkUrl()).then((found) => {
+      if (cancelled) return
+      setDevices(found)
+      setSearching(false)
+      setSearched(true)
+    })
+    return () => { cancelled = true }
+  }, [])
 
   const handleTest = async () => {
     setTesting(true)
     setTestResult(null)
     setNetworkUrl(url)
-    setUsbPath(path)
     const result = await testConnection(url)
     setTestResult(result)
     setTesting(false)
   }
 
-  const handleSearch = async () => {
-    setSearching(true)
-    setDevices([])
+  const handleSearch = () => {
     setNetworkUrl(url)
-    const found = await discoverDevices(url)
-    setDevices(found)
-    setSearching(false)
+    void search(url)
   }
 
-  const handleSaveUrl = () => {
-    setNetworkUrl(url)
-    setUsbPath(path)
+  const choose = (next: string) => {
+    setPath(next)
+    setUsbPath(next)
   }
 
   const selectDevice = (dev: DiscoveredDevice) => {
-    setPath(dev.path)
-    setUsbPath(dev.path)
-    // Try to match printer model
+    choose(dev.path)
+    // A USB printer says which model it is
     if (dev.productId) {
       const match = PRINTER_MODELS.find(p => p.usbProductIds.includes(dev.productId!))
       if (match) onPrinterChange(match)
     }
   }
+
+  const typedPath = networkPrinterPath(address)
+
+  const handleCheck = async () => {
+    if (!typedPath) {
+      setCheck({ ok: false, message: t('printer.networkBadAddress') })
+      return
+    }
+    setChecking(true)
+    setCheck(null)
+    setNetworkUrl(url)
+    try {
+      await checkPrinter(typedPath, url)
+      setCheck({ ok: true, message: t('printer.networkReachable') })
+    } catch (error) {
+      setCheck({ ok: false, message: error instanceof Error ? error.message : String(error) })
+    } finally {
+      setChecking(false)
+    }
+  }
+
+  const handleUseAddress = () => {
+    if (!typedPath) {
+      setCheck({ ok: false, message: t('printer.networkBadAddress') })
+      return
+    }
+    choose(typedPath)
+  }
+
+  const field = 'w-full border border-gray-300 dark:border-gray-600 rounded px-2 py-1.5 text-xs bg-white dark:bg-gray-700'
+  const smallButton = 'px-3 py-1.5 text-xs font-medium rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50'
+  const row = (active: boolean) => `flex items-center gap-2 px-2 py-1.5 border-t first:border-t-0 border-gray-100 dark:border-gray-700 text-xs ${active ? 'bg-blue-50 dark:bg-blue-900/20' : ''}`
+  const selectButton = (active: boolean, onClick: () => void) => (
+    active
+      ? <span className="ml-2 px-2 py-1 text-xs font-medium text-blue-700 dark:text-blue-400 shrink-0">✓ {t('printer.selected')}</span>
+      : (
+        <button onClick={onClick} className="ml-2 px-2 py-1 rounded bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 shrink-0">
+          {t('printer.selectDevice')}
+        </button>
+      )
+  )
 
   return (
     <div className="pt-2 border-t border-gray-100 dark:border-gray-700 space-y-3">
@@ -655,27 +724,19 @@ function NetworkSettings({ printer, onPrinterChange }: { printer: PrinterModel; 
           type="text"
           value={url}
           onChange={e => setUrl(e.target.value)}
-          onBlur={handleSaveUrl}
+          onBlur={() => setNetworkUrl(url)}
           placeholder="http://192.168.1.20:8080"
-          className="w-full border border-gray-300 dark:border-gray-600 rounded px-2 py-1.5 text-xs bg-white dark:bg-gray-700 font-mono"
+          className={`${field} font-mono`}
         />
         <p className="text-xs text-gray-400">{t('printer.networkUrlHint')}</p>
       </div>
 
       {/* Test + Search buttons */}
       <div className="flex items-center gap-2 flex-wrap">
-        <button
-          onClick={handleTest}
-          disabled={testing}
-          className="px-3 py-1.5 text-xs font-medium rounded-lg border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50"
-        >
+        <button onClick={handleTest} disabled={testing} className={smallButton}>
           {testing ? '...' : t('printer.networkTest')}
         </button>
-        <button
-          onClick={handleSearch}
-          disabled={searching}
-          className="px-3 py-1.5 text-xs font-medium rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50"
-        >
+        <button onClick={handleSearch} disabled={searching} className={smallButton}>
           {searching ? t('printer.searching') : `🔍 ${t('printer.searchDevices')}`}
         </button>
         {testResult && (
@@ -685,68 +746,108 @@ function NetworkSettings({ printer, onPrinterChange }: { printer: PrinterModel; 
         )}
       </div>
 
-      {/* Discovered devices */}
-      {devices.length > 0 && (
+      {/* Which printer of the server */}
+      <div className="space-y-1">
+        <span className="text-xs text-gray-500">{t('printer.serverPrinter')}</span>
         <div className="border border-gray-200 dark:border-gray-600 rounded-lg overflow-hidden">
-          <div className="px-2 py-1 bg-green-50 dark:bg-green-900/20 text-xs font-medium text-green-700 dark:text-green-400">
-            {t('printer.devicesFound', { count: devices.length })}
+          <div className={row(path === 'auto')}>
+            <div className="min-w-0 flex-1">
+              <div className="font-medium">{t('printer.auto')}</div>
+              <div className="text-gray-400">{t('printer.autoHint')}</div>
+            </div>
+            {selectButton(path === 'auto', () => choose('auto'))}
           </div>
-          {devices.map((dev, i) => (
-            <div key={i} className="flex items-center justify-between px-2 py-1.5 border-t border-gray-100 dark:border-gray-700 text-xs">
+          {devices.map(dev => (
+            <div key={dev.path} className={row(path === dev.path)}>
+              {dev.kind === 'network' ? <Network size={14} className="shrink-0 text-gray-400" /> : <Usb size={14} className="shrink-0 text-gray-400" />}
               <div className="min-w-0 flex-1">
                 <div className="font-medium truncate">{dev.name || dev.path}</div>
-                <div className="text-gray-400 font-mono truncate">{dev.path}{dev.model ? ` — ${dev.model}` : ''}</div>
+                <div className="text-gray-400 font-mono truncate">{dev.path}</div>
               </div>
-              <button
-                onClick={() => selectDevice(dev)}
-                className="ml-2 px-2 py-1 rounded bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 shrink-0"
-              >
-                {t('printer.selectDevice')}
-              </button>
+              {selectButton(path === dev.path, () => selectDevice(dev))}
             </div>
           ))}
+          {/* An address typed in below is not in the server's list */}
+          {path !== 'auto' && !devices.some(dev => dev.path === path) && (
+            <div className={row(true)}>
+              {isNetworkPrinter(path) ? <Network size={14} className="shrink-0 text-gray-400" /> : <Usb size={14} className="shrink-0 text-gray-400" />}
+              <div className="min-w-0 flex-1 font-mono truncate">{path}</div>
+              {selectButton(true, () => {})}
+            </div>
+          )}
         </div>
-      )}
-      {!searching && devices.length === 0 && testResult?.ok && (
-        <p className="text-xs text-gray-400">{t('printer.noDevicesFound')}</p>
-      )}
-      {!testResult?.ok && !searching && devices.length === 0 && (
-        <p className="text-xs text-gray-400">💡 {t('printer.bridgeRequired')}</p>
-      )}
+        {searched && !searching && devices.length === 0 && (
+          <p className="text-xs text-gray-400">{t('printer.noDevicesFound')} — {t('printer.bridgeRequired')}</p>
+        )}
+      </div>
 
-      {/* USB Device Path */}
+      {/* A printer in the network, by its address */}
       <div className="space-y-1">
-        <span className="text-xs text-gray-500">{t('printer.usbPath')}</span>
-        <input
-          type="text"
-          value={path}
-          onChange={e => setPath(e.target.value)}
-          onBlur={handleSaveUrl}
-          placeholder="/dev/usb/lp0"
-          className="w-full border border-gray-300 dark:border-gray-600 rounded px-2 py-1.5 text-xs bg-white dark:bg-gray-700 font-mono"
-        />
-        <p className="text-xs text-gray-400">{t('printer.usbPathHint')}</p>
+        <span className="text-xs text-gray-500">{t('printer.networkPrinter')}</span>
+        <div className="flex items-center gap-2 flex-wrap">
+          <input
+            type="text"
+            inputMode="url"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            value={address}
+            onChange={e => { setAddress(e.target.value); setCheck(null) }}
+            placeholder="192.168.1.50"
+            aria-label={t('printer.networkAddress')}
+            className={`${field} font-mono flex-1 min-w-36 w-auto`}
+          />
+          <button onClick={handleCheck} disabled={checking || !address.trim()} className={smallButton}>
+            {checking ? '...' : t('printer.networkCheck')}
+          </button>
+          <button
+            onClick={handleUseAddress}
+            disabled={!address.trim() || typedPath === path}
+            className="px-3 py-1.5 text-xs font-medium rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50"
+          >
+            {t('printer.networkUse')}
+          </button>
+        </div>
+        {check && (
+          <p className={`text-xs font-medium ${check.ok ? 'text-green-600' : 'text-red-500'}`} role="status">
+            {check.ok ? '✓' : '✗'} {check.message}
+          </p>
+        )}
+        <p className="text-xs text-gray-400">{t('printer.networkPrinterHint')}</p>
       </div>
 
       {/* Model */}
-      <select
-        value={printer.id}
-        onChange={e => { const p = PRINTER_MODELS.find(m => m.id === e.target.value); if (p) onPrinterChange(p) }}
-        className="w-full border border-gray-300 dark:border-gray-600 rounded px-2 py-1.5 text-xs bg-white dark:bg-gray-700"
-      >
-        {PRINTER_MODELS.map(p => (
-          <option key={p.id} value={p.id}>{p.name} (max {p.maxWidthMm}mm)</option>
-        ))}
-      </select>
-
-      <AutoPowerOff />
-
-      {/* Docker hint */}
-      <div className="text-xs text-gray-400 bg-gray-50 dark:bg-gray-900 rounded p-2 font-mono">
-        <p className="font-sans mb-1">🐳 {t('printer.dockerHint')}</p>
-        <code>-v /dev/usb:/dev/usb \<br/>  --device-cgroup-rule="c 180:* rmw"</code>
+      <div className="space-y-1">
+        <label htmlFor="server-printer-model" className="text-xs text-gray-500">{t('printer.model')}</label>
+        <select
+          id="server-printer-model"
+          value={printer.id}
+          onChange={e => { const p = PRINTER_MODELS.find(m => m.id === e.target.value); if (p) onPrinterChange(p) }}
+          className={field}
+        >
+          {PRINTER_MODELS.map(p => (
+            <option key={p.id} value={p.id}>{p.name} (max {p.maxWidthMm}mm)</option>
+          ))}
+        </select>
+        <p className={`text-xs ${overNetwork ? 'text-amber-600 dark:text-amber-400' : 'text-gray-400'}`}>
+          {overNetwork ? t('printer.modelHintNetwork') : t('printer.modelHintUsb')}
+        </p>
       </div>
+
+      {/* Which kind of printer it is shows once the server has listed its printers */}
+      {!searched ? null : overNetwork ? (
+        <p className="text-xs text-gray-400">{t('printer.autoOffUsbOnly')}</p>
+      ) : (
+        <>
+          <AutoPowerOff key={path} />
+
+          {/* Docker hint */}
+          <div className="text-xs text-gray-400 bg-gray-50 dark:bg-gray-900 rounded p-2 font-mono">
+            <p className="font-sans mb-1">🐳 {t('printer.dockerHint')}</p>
+            <code>-v /dev/usb:/dev/usb \<br/>  --device-cgroup-rule="c 180:* rmw"</code>
+          </div>
+        </>
+      )}
     </div>
   )
 }
-

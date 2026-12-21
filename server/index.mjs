@@ -14,6 +14,9 @@
  *                   (neither is needed as a Home Assistant app: the Supervisor gives access)
  *   HA_PUBLIC_URL   optional: address of Home Assistant as phones reach it, for links in QR codes
  *   PRINTER_DEVICE  optional: printer device, default: first /dev/usb/lp*, else the USB bus
+ *   NETWORK_PRINTERS optional: printers with LAN or Wi-Fi, separated by commas, each
+ *                   "address" or "Name=address", e.g. "Office=192.168.1.50"
+ *   NETWORK_PRINTERS_ONLY "true": print on no other network address than those
  *   PRINT_SERVER    optional: address of another installation that has the printer;
  *                   print jobs are passed on to it
  *   INGRESS         "true" inside Home Assistant: only the Supervisor may connect …
@@ -26,7 +29,7 @@ import zlib from 'node:zlib'
 import { promisify } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import { haConnection, fetchRegistries, buildDeviceList } from './homeassistant.mjs'
-import { listPrinters, printRaw, printerSettings, AUTO_POWER_OFF_MINUTES } from './printer.mjs'
+import { listPrinters, printRaw, printerSettings, checkPrinter, configuredNetworkPrinters, AUTO_POWER_OFF_MINUTES } from './printer.mjs'
 
 const gzip = promisify(zlib.gzip)
 const PORT = Number(process.env.PORT ?? 8080)
@@ -39,7 +42,7 @@ const PRINT_SERVER = process.env.PRINT_SERVER?.trim().replace(/\/+$/, '') || nul
 const INGRESS_ONLY = process.env.INGRESS === 'true' && process.env.DIRECT_ACCESS !== 'true'
 const SUPERVISOR = new Set(['172.30.32.2', '127.0.0.1', '::1'])
 // What goes to the installation with the printer, if that is another one
-const PRINTER_ROUTES = new Set(['GET /status', 'GET /devices', 'POST /print', 'GET /printer-settings', 'POST /printer-settings'])
+const PRINTER_ROUTES = new Set(['GET /status', 'GET /devices', 'GET /printer-check', 'POST /print', 'GET /printer-settings', 'POST /printer-settings'])
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -94,6 +97,11 @@ async function homeAssistantDevices() {
   const data = buildDeviceList(raw, publicUrl ?? raw.config?.external_url ?? raw.config?.internal_url ?? connection.baseUrl)
   haCache = { at: Date.now(), data }
   return data
+}
+
+/** A printer as the app gets to see it */
+function publicPrinter({ path: printerPath, name, model, vendorId, productId, kind }) {
+  return { path: printerPath, name, model, vendorId, productId, kind: kind ?? 'usb' }
 }
 
 // ── Printer somewhere else ──
@@ -199,7 +207,13 @@ async function handle(req, res) {
       return sendJson(res, 200, { connected: printers.length > 0, printer: printers[0]?.name })
     }
     case 'GET /devices':
-      return sendJson(res, 200, { devices: await listPrinters() })
+      // "network: true" tells the app that this server can print on network printers
+      return sendJson(res, 200, { devices: (await listPrinters()).map(publicPrinter), network: true })
+
+    case 'GET /printer-check': {
+      const printer = await checkPrinter(searchParams.get('printer') ?? 'auto')
+      return sendJson(res, 200, { ok: true, printer: printer.name, path: printer.path })
+    }
 
     case 'POST /print': {
       const body = JSON.parse((await readBody(req, MAX_PRINT_BYTES * 1.4)).toString('utf8'))
@@ -207,6 +221,7 @@ async function handle(req, res) {
         return sendJson(res, 400, { error: 'Field "data" (base64) is missing' })
       }
       const data = Buffer.from(body.data, 'base64')
+      // "usbPath" is the field's name since the days of USB-only printing
       const printer = await printRaw(data, typeof body.usbPath === 'string' ? body.usbPath : 'auto')
       console.log(`[print] ${data.length} bytes to ${printer.path}`)
       return sendJson(res, 200, { ok: true, printer: printer.name, bytes: data.length })
@@ -251,7 +266,10 @@ server.listen(PORT, () => {
   console.log(connection
     ? `Home Assistant: ${connection.source === 'supervisor' ? 'through the Supervisor' : connection.baseUrl}`
     : 'Home Assistant: not set up (HA_URL and HA_TOKEN are missing)')
-  console.log(PRINT_SERVER ? `Printer: jobs are passed on to ${PRINT_SERVER}` : 'Printer: plugged into this machine (USB)')
+  const networkPrinters = configuredNetworkPrinters()
+  console.log(PRINT_SERVER
+    ? `Printer: jobs are passed on to ${PRINT_SERVER}`
+    : `Printer: plugged into this machine (USB)${networkPrinters.length ? `, or in the network: ${networkPrinters.map(printer => printer.path).join(', ')}` : ''}`)
 })
 
 for (const signal of ['SIGTERM', 'SIGINT']) {

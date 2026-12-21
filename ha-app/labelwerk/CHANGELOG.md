@@ -1,3 +1,18 @@
+## 0.3.0
+
+- **Network printers:** printers with LAN or Wi-Fi (QL-580N, QL-710W, QL-720NW, QL-810W, QL-820NWB, QL-1060N,
+  QL-1110NWB, QL-1115NWB) can be printed on without a USB cable. Enter the printer's address under **Settings → Printer →
+  Network printer**, or list printers for everybody in the new option **Network printers**.
+- **All 18 QL models get their own print job:** the wide models (QL-1050 to QL-1115NWB, rolls up to 103 mm), the
+  black/red models (QL-800 series with the roll DK-22251) and the QL-500 without a cutter are now handled as their
+  documentation asks. Only the QL-700 has really been printed on; the list under **Settings → Printer → Supported
+  printers** says so for each model.
+- The print mode "Network / USB Path" is now called **Through the server**; the printer is picked from a list.
+- Corrected roll numbers: DK-11234 (60 × 86 mm), DK-11240 (102 × 51 mm) and DK-11241 (102 × 152 mm) were mixed up. Saved
+  labels keep their size.
+- Sharper prints from screens with a high pixel density: a rounding error could repeat a single row of dots.
+- Update the installation that has the printer as well, if print jobs are passed on to another one.
+
 ## 0.2.2
 
 - **Templates by roll width:** filter the gallery by roll width or sort it by width instead of by topic. The width of

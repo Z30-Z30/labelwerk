@@ -12,12 +12,14 @@ After that: [first label](#first-label), [printing](#printing), [device labels](
 
 ## What you need
 
-- A Brother QL label printer with a USB cable. Labelwerk is developed and tested with a **QL-700**. The other QL models
-  from the QL-500 to the QL-1115NWB can be selected and speak the same raster protocol, but have not been tested.
+- A Brother QL label printer, connected by USB or, for the models that have it, by LAN or Wi-Fi. Labelwerk is
+  developed and tested with a **QL-700**. The other QL models from the QL-500 to the QL-1115NWB get the print job
+  their documentation asks for, but have not been printed on yet: see the [list of printers](printers.md).
 - A roll that the editor knows: the common DK die-cut labels and DK continuous rolls are in the list, and custom
   sizes can be entered.
-- For printing from every device in the network: a machine that is always on and has the printer plugged in (the Home
-  Assistant device, an Unraid server, a NAS, a Raspberry Pi).
+- For printing from every device in the network: a machine that is always on and runs Labelwerk (the Home Assistant
+  device, an Unraid server, a NAS, a Raspberry Pi). A USB printer is plugged into it; a network printer only has to
+  be reachable from it.
 
 No printer server software, driver or CUPS is needed: Labelwerk talks to the printer itself.
 
@@ -42,6 +44,7 @@ below): open the app's **Configuration** tab, enter that installation's address 
 | Option | Default | Meaning |
 |---|---|---|
 | Print server | empty | Address of another Labelwerk installation that has the printer. Empty: the printer is on the Home Assistant device. |
+| Network printers | empty | Printers with LAN or Wi-Fi, separated by commas, each `address` or `Name=address`, for example `Office=192.168.1.50`. They appear in the app's printer list. A single printer can also be entered in the app itself. |
 | Direct access | off | Also answer on the port set under **Network**, without a sign-in. Leave it off unless you need the editor outside Home Assistant. |
 
 ## Unraid
@@ -110,6 +113,8 @@ on and off later. If the machine does not create `/dev/usb/lp0` (see
 | `HA_URL`, `HA_TOKEN` | Address and long-lived access token of Home Assistant, for device labels |
 | `HA_PUBLIC_URL` | Optional: address of Home Assistant as phones reach it, for links in QR codes |
 | `PRINTER_DEVICE` | Optional: a fixed printer device; default is the first `/dev/usb/lp*`, else the USB bus |
+| `NETWORK_PRINTERS` | Optional: printers with LAN or Wi-Fi, separated by commas, each `address` or `Name=address`, for example `Office=192.168.1.50` |
+| `NETWORK_PRINTERS_ONLY` | Optional: `true` prints on no other network address than those |
 | `PRINT_SERVER` | Optional: address of another Labelwerk installation that has the printer |
 
 **There is no sign-in.** Everyone who reaches the port can open the editor, read the Home Assistant device list (if a
@@ -132,17 +137,23 @@ Under **Settings → Printer** there are three ways to print:
 
 | Mode | When |
 |---|---|
-| **Network / USB Path** | The printer is plugged into the machine that runs Labelwerk. Works from every device and browser. Selected automatically when the server finds a printer, and always inside Home Assistant. |
+| **Through the server** | The printer is plugged into the machine that runs Labelwerk (USB), or it is a network printer (LAN / Wi-Fi) that this machine reaches. Works from every device and browser. Selected automatically when the server finds a printer, and always inside Home Assistant. |
 | **WebUSB (direct)** | The printer is plugged into the computer or Android phone you are sitting at. Needs Chrome, Edge or another Chromium browser and an `https://` or `localhost` address. Not available in Firefox, Safari or on iPhones. |
 | **System** | Sends the label to the printer dialog of your operating system, for a printer set up there. |
 
-**Search for printers** lists what the server sees; **Test Connection** checks that the server answers.
+**Search for printers** lists what the server sees; **Test Connection** checks that the server answers. A USB printer
+reports its model by itself.
+
+**Network printer.** For a printer with LAN or Wi-Fi, enter its address under **Network printer (LAN / Wi-Fi)**, for
+example `192.168.1.50`, choose **Check**, then **Use**, and select the printer's **Model** below – a network printer
+does not report it. No USB cable and no extra container setting is needed; the server sends to the printer's port 9100.
+More, also about listing printers for everybody: [Network printers](printers.md#network-printers-lan--wi-fi).
 
 **Auto power-off.** A QL printer switches itself off after an hour without a job and then disappears from USB until
 someone presses its power button. Under **Settings → Printer → Auto power-off** choose another time or **Never switch
 off**, then **Save in the printer**. The value is stored in the printer itself. Brother does not document the command
 for this; it is the one Brother's own settings tool sends, and Labelwerk only ever sends that exact read and write
-sequence. Tested on a QL-700.
+sequence. Tested on a QL-700; over USB only.
 
 ## Device labels from Home Assistant
 
@@ -191,6 +202,14 @@ button once and print again.
   module `usblp` is missing or not loaded (`modprobe usblp`); or pass the USB bus to the container instead, as
   described under [Docker](#docker).
 - Is `/dev/usb` passed into the container, together with the `--device-cgroup-rule` entry?
+
+### The network printer does not answer
+
+- **Check** under **Settings → Printer → Network printer** tells whether the *server* reaches the printer; your phone
+  reaching it is not enough.
+- Is the address still right? Give the printer a fixed address in the router.
+- Is the printer switched on, and in the same network as the server (not in a guest network)?
+- Nothing prints although the job was sent: the **Model** or the roll under **Label** does not match the printer.
 
 ### "The server is not allowed to use the printer"
 

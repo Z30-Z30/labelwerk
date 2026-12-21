@@ -7,8 +7,10 @@ QR codes, print them, and label your Home Assistant devices.
 
 - **Device labels:** pick a device or an entity and get a label with its name, IP and MAC address and a QR code. Reads
   from Home Assistant only, never changes anything, needs no token.
-- **Prints** on a Brother QL plugged into the Home Assistant device, or passes print jobs on to another installation
-  that has the printer (option **Print server**).
+- **Prints** on a Brother QL plugged into the Home Assistant device, on a network printer (LAN / Wi-Fi), or passes
+  print jobs on to another installation that has the printer (option **Print server**).
+- **18 printer models** from the QL-500 to the QL-1115NWB; tested with a QL-700
+  ([list](https://github.com/Z30-Z30/labelwerk/blob/main/docs/printers.md)).
 - **35 templates**, saved labels in tabs, a scanner for existing codes, more than 80 code types.
 - **Works on a phone**, also in the Home Assistant app.
 - German, English, French, Italian, Spanish, Portuguese, Dutch and Japanese.

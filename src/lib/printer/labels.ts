@@ -1,4 +1,5 @@
 import type { LabelSize } from '../../types'
+import { type PrinterModel } from './models'
 
 // ── Constants ──
 export const DPI = 300
@@ -14,52 +15,17 @@ export function pxToMm(px: number): number {
 
 export const DISPLAY_SCALE = 0.5
 
-// ── Printer Models ──
-export interface PrinterModel {
-  id: string
-  name: string
-  maxWidthMm: number
-  bytesPerRow: number
-  pixelsPerRow: number
-  dpi: number
-  hasCutter: boolean
-  supportsCompression: boolean
-  supportsTwoColor: boolean
-  usbProductIds: number[]
-}
-
-export const PRINTER_MODELS: PrinterModel[] = [
-  // Standard Width (62mm)
-  { id: 'ql-500',    name: 'QL-500',    maxWidthMm: 62,  bytesPerRow: 90,  pixelsPerRow: 720,  dpi: 300, hasCutter: false, supportsCompression: false, supportsTwoColor: false, usbProductIds: [0x2015] },
-  { id: 'ql-550',    name: 'QL-550',    maxWidthMm: 62,  bytesPerRow: 90,  pixelsPerRow: 720,  dpi: 300, hasCutter: true,  supportsCompression: false, supportsTwoColor: false, usbProductIds: [0x2016] },
-  { id: 'ql-560',    name: 'QL-560',    maxWidthMm: 62,  bytesPerRow: 90,  pixelsPerRow: 720,  dpi: 300, hasCutter: true,  supportsCompression: false, supportsTwoColor: false, usbProductIds: [0x2027] },
-  { id: 'ql-570',    name: 'QL-570',    maxWidthMm: 62,  bytesPerRow: 90,  pixelsPerRow: 720,  dpi: 300, hasCutter: true,  supportsCompression: false, supportsTwoColor: false, usbProductIds: [0x2028] },
-  { id: 'ql-580n',   name: 'QL-580N',   maxWidthMm: 62,  bytesPerRow: 90,  pixelsPerRow: 720,  dpi: 300, hasCutter: true,  supportsCompression: true,  supportsTwoColor: false, usbProductIds: [0x2029] },
-  { id: 'ql-600',    name: 'QL-600',    maxWidthMm: 62,  bytesPerRow: 90,  pixelsPerRow: 720,  dpi: 300, hasCutter: true,  supportsCompression: false, supportsTwoColor: false, usbProductIds: [0x20C0] },
-  { id: 'ql-650td',  name: 'QL-650TD',  maxWidthMm: 62,  bytesPerRow: 90,  pixelsPerRow: 720,  dpi: 300, hasCutter: true,  supportsCompression: true,  supportsTwoColor: false, usbProductIds: [0x201B] },
-  { id: 'ql-700',    name: 'QL-700',    maxWidthMm: 62,  bytesPerRow: 90,  pixelsPerRow: 720,  dpi: 300, hasCutter: true,  supportsCompression: false, supportsTwoColor: false, usbProductIds: [0x2042, 0x2049] },
-  { id: 'ql-710w',   name: 'QL-710W',   maxWidthMm: 62,  bytesPerRow: 90,  pixelsPerRow: 720,  dpi: 300, hasCutter: true,  supportsCompression: true,  supportsTwoColor: false, usbProductIds: [0x2043] },
-  { id: 'ql-720nw',  name: 'QL-720NW',  maxWidthMm: 62,  bytesPerRow: 90,  pixelsPerRow: 720,  dpi: 300, hasCutter: true,  supportsCompression: true,  supportsTwoColor: false, usbProductIds: [0x2044, 0x204D] },
-  { id: 'ql-800',    name: 'QL-800',    maxWidthMm: 62,  bytesPerRow: 90,  pixelsPerRow: 720,  dpi: 300, hasCutter: true,  supportsCompression: false, supportsTwoColor: true,  usbProductIds: [0x209B] },
-  { id: 'ql-810w',   name: 'QL-810W',   maxWidthMm: 62,  bytesPerRow: 90,  pixelsPerRow: 720,  dpi: 300, hasCutter: true,  supportsCompression: true,  supportsTwoColor: true,  usbProductIds: [0x209C] },
-  { id: 'ql-820nwb', name: 'QL-820NWB', maxWidthMm: 62,  bytesPerRow: 90,  pixelsPerRow: 720,  dpi: 300, hasCutter: true,  supportsCompression: true,  supportsTwoColor: true,  usbProductIds: [0x209D] },
-  // Wide Format (102-104mm)
-  { id: 'ql-1050',    name: 'QL-1050',    maxWidthMm: 102, bytesPerRow: 162, pixelsPerRow: 1296, dpi: 300, hasCutter: true, supportsCompression: true, supportsTwoColor: false, usbProductIds: [0x2020] },
-  { id: 'ql-1060n',   name: 'QL-1060N',   maxWidthMm: 102, bytesPerRow: 162, pixelsPerRow: 1296, dpi: 300, hasCutter: true, supportsCompression: true, supportsTwoColor: false, usbProductIds: [0x202A] },
-  { id: 'ql-1100',    name: 'QL-1100',    maxWidthMm: 103, bytesPerRow: 162, pixelsPerRow: 1296, dpi: 300, hasCutter: true, supportsCompression: true, supportsTwoColor: false, usbProductIds: [0x20A7, 0x20A9] },
-  { id: 'ql-1110nwb', name: 'QL-1110NWB', maxWidthMm: 103, bytesPerRow: 162, pixelsPerRow: 1296, dpi: 300, hasCutter: true, supportsCompression: true, supportsTwoColor: false, usbProductIds: [0x20A8, 0x20AA] },
-  { id: 'ql-1115nwb', name: 'QL-1115NWB', maxWidthMm: 103, bytesPerRow: 162, pixelsPerRow: 1296, dpi: 300, hasCutter: true, supportsCompression: true, supportsTwoColor: false, usbProductIds: [0x20AB, 0x20AC] },
-]
-
-export const DEFAULT_PRINTER = PRINTER_MODELS.find(p => p.id === 'ql-700')!
-
-export function findPrinterByProductId(productId: number): PrinterModel | undefined {
-  return PRINTER_MODELS.find(p => p.usbProductIds.includes(productId))
-}
+// ── Printer models ──
+export {
+  PRINTER_MODELS, DEFAULT_PRINTER, findPrinterByProductId, type PrinterModel,
+} from './models'
 
 // ── Label Sizes ──
 // Heights: null = continuous/endless roll
 
+// The ids are what saved labels and templates refer to. Four of them date from
+// before the roll numbers were corrected and no longer match the name shown
+// (id "dk-11240" is the roll DK-11234, and so on) — they must stay as they are.
 export const LABEL_SIZES: LabelSize[] = [
   // ── Endlos-Rollen (Standard 62mm) ──
   { id: 'dk-22205', name: 'DK-22205', widthMm: 62,  heightMm: null, widthPx: mmToPx(62),  heightPx: mmToPx(100), description: 'Endlosrolle 62mm (Papier weiss)' },
@@ -69,13 +35,13 @@ export const LABEL_SIZES: LabelSize[] = [
   { id: 'dk-22214', name: 'DK-22214', widthMm: 12,  heightMm: null, widthPx: mmToPx(12),  heightPx: mmToPx(60),  description: 'Endlosrolle 12mm (Folie weiss)' },
   { id: 'dk-22223', name: 'DK-22223', widthMm: 50,  heightMm: null, widthPx: mmToPx(50),  heightPx: mmToPx(80),  description: 'Endlosrolle 50mm (Papier weiss)' },
   { id: 'dk-22225', name: 'DK-22225', widthMm: 38,  heightMm: null, widthPx: mmToPx(38),  heightPx: mmToPx(80),  description: 'Endlosrolle 38mm (Papier weiss)' },
-  { id: 'dk-22251', name: 'DK-22251', widthMm: 62,  heightMm: null, widthPx: mmToPx(62),  heightPx: mmToPx(100), description: 'Endlosrolle 62mm (Papier weiss, 2-farbig)' },
+  { id: 'dk-22251', name: 'DK-22251', widthMm: 62,  heightMm: null, widthPx: mmToPx(62),  heightPx: mmToPx(100), description: 'Endlosrolle 62mm (Papier weiss, Druck schwarz/rot)' },
   { id: 'dk-44205', name: 'DK-44205', widthMm: 62,  heightMm: null, widthPx: mmToPx(62),  heightPx: mmToPx(100), description: 'Endlosrolle 62mm (ablösbar)' },
   { id: 'dk-44605', name: 'DK-44605', widthMm: 62,  heightMm: null, widthPx: mmToPx(62),  heightPx: mmToPx(100), description: 'Endlosrolle 62mm (Papier gelb, ablösbar)' },
 
   // ── Endlos-Rollen (Breitformat 102-104mm) ──
   { id: 'dk-22243', name: 'DK-22243', widthMm: 102, heightMm: null, widthPx: mmToPx(102), heightPx: mmToPx(120), description: 'Endlosrolle 102mm (Papier weiss)' },
-  { id: 'dk-22246', name: 'DK-22246', widthMm: 104, heightMm: null, widthPx: mmToPx(104), heightPx: mmToPx(120), description: 'Endlosrolle 104mm (Papier weiss)' },
+  { id: 'dk-22246', name: 'DK-22246', widthMm: 104, heightMm: null, widthPx: mmToPx(104), heightPx: mmToPx(120), description: 'Endlosrolle 103mm (Papier weiss)' },
 
   // ── Gestanzte Etiketten (Standard) ──
   { id: 'dk-11201', name: 'DK-11201', widthMm: 29,  heightMm: 90,  widthPx: mmToPx(29),  heightPx: mmToPx(90),  description: 'Adress-Etiketten 29x90mm' },
@@ -89,13 +55,15 @@ export const LABEL_SIZES: LabelSize[] = [
   { id: 'dk-11219', name: 'DK-11219', widthMm: 12,  heightMm: 12,  widthPx: mmToPx(12),  heightPx: mmToPx(12),  description: 'Runde Etiketten 12mm' },
   { id: 'dk-11220', name: 'DK-11220', widthMm: 39,  heightMm: 48,  widthPx: mmToPx(39),  heightPx: mmToPx(48),  description: 'Mehrzweck-Etiketten 39x48mm' },
   { id: 'dk-11221', name: 'DK-11221', widthMm: 23,  heightMm: 23,  widthPx: mmToPx(23),  heightPx: mmToPx(23),  description: 'Quadrat-Etiketten 23x23mm' },
-  { id: 'dk-11240', name: 'DK-11240', widthMm: 60,  heightMm: 86,  widthPx: mmToPx(60),  heightPx: mmToPx(86),  description: 'Barcode-Etiketten 60x86mm' },
-  { id: 'dk-11241', name: 'DK-11241', widthMm: 52,  heightMm: 29,  widthPx: mmToPx(52),  heightPx: mmToPx(29),  description: 'Namensschilder 52x29mm' },
+  { id: 'dk-11240', name: 'DK-11234', widthMm: 60,  heightMm: 86,  widthPx: mmToPx(60),  heightPx: mmToPx(86),  description: 'Namensschilder 60x86mm' },
+  { id: 'dk-11241', name: '52 x 29 mm', widthMm: 52,  heightMm: 29,  widthPx: mmToPx(52),  heightPx: mmToPx(29),  description: 'Etiketten 52x29mm' },
+  { id: 'dk-3235',  name: 'DK-3235',  widthMm: 54,  heightMm: 29,  widthPx: mmToPx(54),  heightPx: mmToPx(29),  description: 'Etiketten 54x29mm (ablösbar)' },
+  { id: 'dk-29x42', name: '29 x 42 mm', widthMm: 29,  heightMm: 42,  widthPx: mmToPx(29),  heightPx: mmToPx(42),  description: 'Etiketten 29x42mm' },
 
   // ── Gestanzte Etiketten (Breitformat) ──
-  { id: 'dk-11234', name: 'DK-11234', widthMm: 102, heightMm: 51,  widthPx: mmToPx(102), heightPx: mmToPx(51),  description: 'Namensschilder 102x51mm' },
-  { id: 'dk-1241',  name: 'DK-1241',  widthMm: 102, heightMm: 152, widthPx: mmToPx(102), heightPx: mmToPx(152), description: 'Versand-Etiketten 102x152mm (4x6")' },
-  { id: 'dk-11247', name: 'DK-11247', widthMm: 104, heightMm: 164, widthPx: mmToPx(104), heightPx: mmToPx(164), description: 'Versand-Etiketten 104x164mm (gross)' },
+  { id: 'dk-11234', name: 'DK-11240', widthMm: 102, heightMm: 51,  widthPx: mmToPx(102), heightPx: mmToPx(51),  description: 'Barcode-Etiketten 102x51mm' },
+  { id: 'dk-1241',  name: 'DK-11241', widthMm: 102, heightMm: 152, widthPx: mmToPx(102), heightPx: mmToPx(152), description: 'Versand-Etiketten 102x152mm (4x6")' },
+  { id: 'dk-11247', name: 'DK-11247', widthMm: 104, heightMm: 164, widthPx: mmToPx(104), heightPx: mmToPx(164), description: 'Versand-Etiketten 103x164mm (gross)' },
 ]
 
 export const DEFAULT_LABEL_SIZE = LABEL_SIZES.find(l => l.id === 'dk-11201')!
@@ -132,10 +100,12 @@ export function resolveLabelSize(id: string): LabelSize | undefined {
 }
 
 // ── Print geometry ──
-// From Brother's "Raster Command Reference QL-500/550/560/570/580N/650TD/700"
-// (sections 3.2.2 and 3.2.5), 300 dpi, 720-pin print head.
+// From Brother's raster command references (QL-500 … QL-700: sections 3.2.2 and
+// 3.2.5; QL-1100 series for the wide rolls), 300 dpi. The pin numbers are those
+// of the 720-pin head; the 1296-pin head of the wide models adds a fixed number
+// of pins to every right margin (PrinterModel.extraRightMarginPins).
 
-/** Pins of the 720-pin head: [tape width, print area width, pins for right margin] */
+/** Pins of the print head: [tape width, print area width, pins for right margin] */
 type WidthGeometry = readonly [tapeDots: number, areaDots: number, rightMarginPins: number]
 
 const CONTINUOUS_GEOMETRY: Record<number, WidthGeometry> = {
@@ -145,27 +115,44 @@ const CONTINUOUS_GEOMETRY: Record<number, WidthGeometry> = {
   50: [590, 554, 12],
   54: [636, 590, 0],
   62: [732, 696, 12],
+  102: [1200, 1164, 12],
+  104: [1224, 1200, 12],
 }
 
-/** Die-cut labels, keyed "width x length" in mm: width geometry plus [label length, print area length] in dots */
-const DIE_CUT_GEOMETRY: Record<string, readonly [...WidthGeometry, lengthDots: number, areaLengthDots: number]> = {
+/**
+ * Die-cut labels, keyed "width x length" in mm: width geometry, then label
+ * length and print area length in dots. A last number is the length the roll
+ * reports where that differs from its nominal size.
+ */
+const DIE_CUT_GEOMETRY: Record<string, readonly [...WidthGeometry, lengthDots: number, areaLengthDots: number, mediaLengthMm?: number]> = {
   '17x54': [201, 165, 0, 636, 566],
   '17x87': [201, 165, 0, 1026, 956],
-  '23x23': [272, 236, 42, 272, 202],
+  '23x23': [272, 202, 42, 272, 202],
+  '29x42': [342, 306, 6, 495, 425],
   '29x90': [342, 306, 6, 1061, 991],
   '38x90': [449, 413, 12, 1061, 991],
   '39x48': [461, 425, 6, 565, 495],
   '52x29': [614, 578, 0, 341, 271],
+  '54x29': [630, 598, 60, 341, 271],
+  '60x86': [708, 672, 18, 1024, 954, 87],
   '62x29': [732, 696, 12, 341, 271],
   '62x100': [732, 696, 12, 1179, 1109],
+  '102x51': [1200, 1164, 12, 596, 526],
+  '102x152': [1200, 1164, 12, 1804, 1660, 153],
+  '104x164': [1224, 1200, 12, 1941, 1822],
   '12x12': [142, 94, 113, 142, 94],
   '24x24': [284, 236, 42, 284, 236],
   '58x58': [688, 618, 51, 688, 618],
 }
 
-const HEAD_PINS = 720
-const MIN_RASTER_LINES = 150 // 12.7 mm, shortest label the QL-570/580N/700 accept
 const CONTINUOUS_FEED_MARGIN = 35 // 3 mm, the minimum the printer allows
+
+/** Rolls printed in black and red; only the two-colour models take them */
+const TWO_COLOR_LABELS = new Set(['dk-22251'])
+
+export function isTwoColorLabel(label: LabelSize): boolean {
+  return TWO_COLOR_LABELS.has(label.id)
+}
 
 /**
  * A custom size is cut from an endless roll, so the printer has to be told
@@ -175,8 +162,16 @@ export function isDieCutLabel(label: LabelSize): boolean {
   return label.heightMm !== null && !label.id.startsWith('custom-')
 }
 
+/** Length of a die-cut label as its roll reports it, in mm; 0 for continuous tape */
+export function mediaLengthMm(label: LabelSize): number {
+  if (!isDieCutLabel(label)) return 0
+  return DIE_CUT_GEOMETRY[`${label.widthMm}x${label.heightMm}`]?.[5] ?? label.heightMm!
+}
+
 export interface PrintGeometry {
   dieCut: boolean
+  /** Pins of the printer's head = pixels of one raster line */
+  headPins: number
   /** Width of the roll in dots; the editor canvas spans this whole width */
   tapeDots: number
   /** First raster bit of the print area (raster lines start at the right margin) */
@@ -195,13 +190,15 @@ export interface PrintGeometry {
   feedMarginDots: number
 }
 
-export function getPrintGeometry(label: LabelSize, lengthMm: number): PrintGeometry {
+export function getPrintGeometry(label: LabelSize, lengthMm: number, printer: PrinterModel): PrintGeometry {
   const dieCut = isDieCutLabel(label)
   const known = dieCut ? DIE_CUT_GEOMETRY[`${label.widthMm}x${label.heightMm}`] : undefined
-  const [tapeDots, areaDots, rightMarginPins] = known
+  const [tapeDots, areaDots, labelMarginPins] = known
     ?? CONTINUOUS_GEOMETRY[label.widthMm]
     ?? [mmToPx(label.widthMm), Math.max(8, mmToPx(label.widthMm) - 36), 12]
-  const areaPins = Math.min(areaDots, HEAD_PINS - rightMarginPins)
+  const headPins = printer.bytesPerRow * 8
+  const rightMarginPins = labelMarginPins + printer.extraRightMarginPins
+  const areaPins = Math.max(0, Math.min(areaDots, headPins - rightMarginPins))
   const widthOffsetDots = Math.round((tapeDots - areaDots) / 2)
 
   if (dieCut) {
@@ -210,7 +207,7 @@ export function getPrintGeometry(label: LabelSize, lengthMm: number): PrintGeome
     const labelLengthDots = known ? known[3] : mmToPx(lengthMm)
     const rasterLines = known ? known[4] : Math.max(1, labelLengthDots - 70)
     return {
-      dieCut, tapeDots, firstPin: rightMarginPins, areaPins, widthOffsetDots,
+      dieCut, headPins, tapeDots, firstPin: rightMarginPins, areaPins, widthOffsetDots,
       labelLengthDots,
       lengthOffsetDots: Math.round((labelLengthDots - rasterLines) / 2),
       rasterLines,
@@ -221,10 +218,11 @@ export function getPrintGeometry(label: LabelSize, lengthMm: number): PrintGeome
 
   const labelLengthDots = mmToPx(lengthMm)
   return {
-    dieCut, tapeDots, firstPin: rightMarginPins, areaPins, widthOffsetDots,
+    dieCut, headPins, tapeDots, firstPin: rightMarginPins, areaPins, widthOffsetDots,
     labelLengthDots,
     lengthOffsetDots: 0,
-    rasterLines: Math.max(MIN_RASTER_LINES, labelLengthDots),
+    // Shorter than the printer's minimum is padded with white
+    rasterLines: Math.max(printer.minLengthDots, labelLengthDots),
     feedMarginDots: CONTINUOUS_FEED_MARGIN,
   }
 }
@@ -241,7 +239,7 @@ export function labelMatchesMedia(label: LabelSize, media: LoadedMedia): boolean
   if (media.type === 'unknown') return false
   if (label.widthMm !== media.widthMm) return false
   if (!isDieCutLabel(label)) return media.type === 'continuous'
-  return media.type === 'die-cut' && label.heightMm === media.lengthMm
+  return media.type === 'die-cut' && mediaLengthMm(label) === media.lengthMm
 }
 
 /** The catalogue label that corresponds to the loaded roll, if there is one */
@@ -249,7 +247,12 @@ export function findLabelForMedia(media: LoadedMedia): LabelSize | undefined {
   return LABEL_SIZES.find(label => labelMatchesMedia(label, media))
 }
 
+/** Can this printer print on that roll at all? */
+export function printerTakesLabel(printer: PrinterModel, label: LabelSize): boolean {
+  return label.widthMm <= printer.maxWidthMm && (printer.twoColor || !isTwoColorLabel(label))
+}
+
 // Filter labels compatible with a printer
 export function getLabelsForPrinter(printer: PrinterModel): LabelSize[] {
-  return LABEL_SIZES.filter(l => l.widthMm <= printer.maxWidthMm)
+  return LABEL_SIZES.filter(label => printerTakesLabel(printer, label))
 }

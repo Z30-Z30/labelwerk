@@ -1,18 +1,23 @@
 /**
- * Print bridge: lets the app print on a Brother QL that is plugged into the
- * machine running this server. The app's "Netzwerk" print mode uses it.
+ * Print bridge: lets the app print on a Brother QL that this server can reach.
+ * The app's print mode "through the server" uses it.
  *
- * Two ways to reach the printer, whichever the host offers:
+ * Three ways to reach a printer:
  *   1. /dev/usb/lpN — the Linux kernel's printer driver (usblp). Writing the
  *      raster data to that file prints it.
  *   2. The raw USB bus (/dev/bus/usb) through libusb, via usbprint.py — for
  *      hosts without usblp.
+ *   3. The network: models with LAN or Wi-Fi take the same raster data on TCP
+ *      port 9100 ("tcp://192.168.1.50"). Nothing has to be plugged in or
+ *      passed into the container for that.
  *
  * The printer's own settings (auto power-off) need its answers as well; that
- * conversation always goes through usbprint.py.
+ * conversation always goes through usbprint.py and is USB only.
  */
 import fsp from 'node:fs/promises'
 import path from 'node:path'
+import net from 'node:net'
+import dns from 'node:dns/promises'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
@@ -78,8 +83,7 @@ async function usbPrinters() {
   }
 }
 
-/** The printers this server may print on */
-export async function listPrinters(env = process.env) {
+async function plugged(env) {
   // An explicit device (or, for testing, a plain file) takes precedence
   if (env.PRINTER_DEVICE) {
     try {
@@ -94,11 +98,152 @@ export async function listPrinters(env = process.env) {
   return viaKernel.length > 0 ? viaKernel : usbPrinters()
 }
 
+// ── Printers in the network ──
+
+const RAW_PORT = 9100 // "raw" / JetDirect printing, what Brother's network models listen on
+
+/** "tcp://host[:port]" (the "tcp://" is optional) → { host, port }, or null */
+export function parseNetworkAddress(text) {
+  const value = String(text ?? '').trim()
+  if (!value || /[\s/?#@]/.test(value.replace(/^tcp:\/\//i, ''))) return null
+  let url
+  try {
+    url = new URL(`tcp://${value.replace(/^tcp:\/\//i, '')}`)
+  } catch {
+    return null
+  }
+  const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase()
+  const port = url.port ? Number(url.port) : RAW_PORT
+  if (!host || !Number.isInteger(port) || port < 1 || port > 65535) return null
+  return { host, port }
+}
+
+function networkPath({ host, port }) {
+  return `tcp://${host.includes(':') ? `[${host}]` : host}${port === RAW_PORT ? '' : `:${port}`}`
+}
+
 /**
- * `wanted` is a printer path from `listPrinters` or "auto". Only listed
- * printers are ever opened — never an arbitrary path from a request.
+ * NETWORK_PRINTERS lists the network printers of this installation, separated
+ * by commas: "192.168.1.50", "Office=192.168.1.50", "Store=ql820.lan:9100".
+ */
+export function configuredNetworkPrinters(env = process.env) {
+  const printers = []
+  for (const entry of String(env.NETWORK_PRINTERS ?? '').split(/[,;\n]/)) {
+    const [, name, address] = /^\s*(?:([^=]*)=)?\s*(.*?)\s*$/.exec(entry)
+    const target = parseNetworkAddress(address)
+    if (!target) {
+      if (address) console.warn(`[printer] NETWORK_PRINTERS: "${entry.trim()}" is not a printer address`)
+      continue
+    }
+    const pathOfPrinter = networkPath(target)
+    if (printers.some(printer => printer.path === pathOfPrinter)) continue
+    printers.push({ path: pathOfPrinter, name: name?.trim() || target.host, kind: 'network', ...target })
+  }
+  return printers
+}
+
+// An address that only arrives with a request is used if it lies in a private
+// network and means the raw printing port — the server must not become a way
+// to send data to arbitrary machines. Anything else has to be listed in
+// NETWORK_PRINTERS by whoever runs the server.
+const PRIVATE_NETWORKS = new net.BlockList()
+PRIVATE_NETWORKS.addSubnet('10.0.0.0', 8)
+PRIVATE_NETWORKS.addSubnet('172.16.0.0', 12)
+PRIVATE_NETWORKS.addSubnet('192.168.0.0', 16)
+PRIVATE_NETWORKS.addSubnet('169.254.0.0', 16)
+PRIVATE_NETWORKS.addSubnet('fc00::', 7, 'ipv6')
+PRIVATE_NETWORKS.addSubnet('fe80::', 10, 'ipv6')
+
+/** The network printer a request names: a listed one, or an address in the local network */
+async function networkPrinter(wanted, env) {
+  const target = parseNetworkAddress(wanted)
+  if (!target) {
+    throw Object.assign(new Error(`Not a printer address: ${wanted}`), { status: 400, code: 'bad-address' })
+  }
+  const listed = configuredNetworkPrinters(env).find(printer => printer.path === networkPath(target))
+  if (listed) return listed
+
+  const refuse = () => Object.assign(
+    new Error(`${networkPath(target)} is not a printer in the local network on port ${RAW_PORT}. Other printers have to be listed in NETWORK_PRINTERS.`),
+    { status: 403, code: 'not-local' },
+  )
+  if (env.NETWORK_PRINTERS_ONLY === 'true' || target.port !== RAW_PORT) throw refuse()
+  let resolved
+  try {
+    resolved = await dns.lookup(target.host)
+  } catch {
+    throw Object.assign(new Error(`The name ${target.host} is not known in the network`), { status: 503, code: 'network-unreachable' })
+  }
+  if (!PRIVATE_NETWORKS.check(resolved.address, resolved.family === 6 ? 'ipv6' : 'ipv4')) throw refuse()
+  // Connect to the address that was checked, not to whatever the name means a moment later
+  return { path: networkPath(target), name: target.host, kind: 'network', ...target, address: resolved.address }
+}
+
+/** Opens a connection to a network printer; retries for a moment while it is busy with another job */
+async function connectToPrinter(printer, patienceMs) {
+  const deadline = Date.now() + patienceMs
+  for (;;) {
+    try {
+      return await new Promise((resolve, reject) => {
+        const socket = net.connect({ host: printer.address ?? printer.host, port: printer.port })
+        socket.setTimeout(8000, () => socket.destroy(Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' })))
+        socket.once('error', reject)
+        socket.once('connect', () => { socket.removeListener('error', reject); resolve(socket) })
+      })
+    } catch (error) {
+      if (error.code !== 'ECONNREFUSED' || Date.now() + 1000 > deadline) {
+        throw Object.assign(
+          new Error(`The printer at ${printer.host}:${printer.port} does not answer (${error.code ?? error.message}). Is it switched on and in the network?`),
+          { status: 503, code: 'network-unreachable' },
+        )
+      }
+      await new Promise(resolve => setTimeout(resolve, 1000))
+    }
+  }
+}
+
+async function sendOverNetwork(printer, data) {
+  const socket = await connectToPrinter(printer, 20_000)
+  await new Promise((resolve, reject) => {
+    let sent = false
+    let linger
+    const lost = (reason) => Object.assign(
+      new Error(`The connection to the printer at ${printer.host}:${printer.port} broke off (${reason})`),
+      { status: 502, code: 'network-unreachable' },
+    )
+    // A printer that is still printing takes the next job slowly, not never
+    socket.setTimeout(45_000, () => socket.destroy(lost('timeout')))
+    socket.on('data', () => { /* status messages: nobody is waiting for them */ })
+    socket.once('error', error => { clearTimeout(linger); if (sent) resolve(); else reject(lost(error.code ?? error.message)) })
+    socket.once('close', () => { clearTimeout(linger); if (sent) resolve(); else reject(lost('closed')) })
+    socket.end(data, () => {
+      // Everything is handed over. Let the printer close the connection in its
+      // own time, but do not wait for that forever.
+      sent = true
+      linger = setTimeout(() => { socket.destroy(); resolve() }, 3000)
+    })
+  })
+}
+
+/** Can the server reach this printer? For the app's "check" button. */
+export async function checkPrinter(wanted, env = process.env) {
+  const printer = await choosePrinter(wanted, env)
+  if (printer.kind === 'network') (await connectToPrinter(printer, 0)).destroy()
+  return printer
+}
+
+/** The printers this server may print on: plugged in first, then the listed network printers */
+export async function listPrinters(env = process.env) {
+  return [...await plugged(env), ...configuredNetworkPrinters(env)]
+}
+
+/**
+ * `wanted` is a printer path from `listPrinters`, "auto", or the address of a
+ * network printer ("tcp://…"). Devices of this machine are only ever opened
+ * when they are listed — never an arbitrary path from a request.
  */
 async function choosePrinter(wanted, env) {
+  if (typeof wanted === 'string' && /^tcp:\/\//i.test(wanted)) return networkPrinter(wanted, env)
   const printers = await listPrinters(env)
   if (printers.length === 0) {
     throw Object.assign(new Error('No printer found on the server (is the USB printer switched on and passed into the container?)'), { status: 503, code: 'no-printer' })
@@ -134,6 +279,9 @@ export const AUTO_POWER_OFF_MINUTES = [0, 10, 20, 30, 40, 50, 60]
 export function printerSettings(wanted = 'auto', change = null, env = process.env) {
   return oneAtATime(async () => {
     const printer = await choosePrinter(wanted, env)
+    if (printer.kind === 'network') {
+      throw Object.assign(new Error('The settings stored in the printer can only be read and changed over USB'), { status: 400, code: 'settings-usb-only' })
+    }
     const args = change ? ['setting', 'set', printer.path, String(change.autoPowerOff / 10)] : ['setting', 'get', printer.path]
     let answer
     try {
@@ -148,6 +296,10 @@ export function printerSettings(wanted = 'auto', change = null, env = process.en
 async function sendJob(data, wanted, env) {
   const printer = await choosePrinter(wanted, env)
 
+  if (printer.kind === 'network') {
+    await sendOverNetwork(printer, data)
+    return printer
+  }
   if (printer.path.startsWith('usb:')) {
     await usbHelper(['print', printer.path], data)
     return printer
