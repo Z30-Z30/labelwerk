@@ -46,6 +46,7 @@ below): open the app's **Configuration** tab, enter that installation's address 
 | Print server | empty | Address of another Labelwerk installation that has the printer. Empty: the printer is on the Home Assistant device. |
 | Network printers | empty | Printers with LAN or Wi-Fi, separated by commas, each `address` or `Name=address`, for example `Office=192.168.1.50`. They appear in the app's printer list. A single printer can also be entered in the app itself. |
 | Direct access | off | Also answer on the port set under **Network**, without a sign-in. Leave it off unless you need the editor outside Home Assistant. |
+| API token | empty | For other software that prints through [the API or the MCP server](api.md): each request has to carry this token. Empty: the API answers nobody but Home Assistant itself. |
 
 ## Unraid
 
@@ -116,6 +117,7 @@ on and off later. If the machine does not create `/dev/usb/lp0` (see
 | `NETWORK_PRINTERS` | Optional: printers with LAN or Wi-Fi, separated by commas, each `address` or `Name=address`, for example `Office=192.168.1.50` |
 | `NETWORK_PRINTERS_ONLY` | Optional: `true` prints on no other network address than those |
 | `PRINT_SERVER` | Optional: address of another Labelwerk installation that has the printer |
+| `API_TOKEN` | Optional: [the API and the MCP server](api.md) then only answer requests that carry this token |
 
 **There is no sign-in.** Everyone who reaches the port can open the editor, read the Home Assistant device list (if a
 token is set) and print. Keep it in your own network, or put a reverse proxy with a sign-in in front of it.
@@ -175,6 +177,20 @@ device's page in Home Assistant, or a link to the device's own web interface.
   **→ Security → Long-lived access tokens → Create token**. The token stays on the server; the browser never gets it.
 
 Labelwerk only reads from Home Assistant.
+
+## Printing from other software
+
+Scripts, Home Assistant automations and AI assistants can print without the editor: they send a heading, text, a QR
+code or a barcode to the server's API, and Labelwerk lays the label out for the roll in the printer.
+
+```sh
+curl -X POST http://192.168.1.20:8080/api/v1/print \
+  -H "Content-Type: application/json" \
+  -d '{"title": "Flour", "text": "Type 550"}'
+```
+
+All fields, a ready-made `rest_command` for Home Assistant, the MCP server for AI assistants and the API token are
+described in [Printing from other software](api.md).
 
 ## On a phone
 

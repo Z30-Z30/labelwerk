@@ -4,12 +4,15 @@ Talks to a Brother label printer for the print bridge (server/printer.mjs).
 
   usbprint.py list                        → JSON list of the printers on the USB bus
   usbprint.py print [id]                  → sends the print job read from stdin
+  usbprint.py status <printer>            → JSON: the roll in the printer and what is wrong with it
+  usbprint.py job <printer> <n> <seconds> → prints the label read from stdin n times and waits each
+                                            time, at most that long, for the printer to say how it went
   usbprint.py setting get <printer>       → JSON with the printer's own settings
   usbprint.py setting set <printer> <n>   → sets the auto power-off time (n × 10 minutes, 0 = never)
 
 A printer is either "usb:vvvv:pppp:n" (raw USB bus through libusb / pyusb, for
 hosts whose kernel has no "usblp" driver) or a kernel device such as
-/dev/usb/lp0 (settings only; printing to it is a plain file write).
+/dev/usb/lp0 ("print" is not for those: printing to them is a plain file write).
 """
 import json
 import os
@@ -46,6 +49,27 @@ AUTO_OFF_MAX_STEPS = 6  # 60 minutes, the factory setting
 REPLY_LENGTH = 32
 REPLY_TO_STATUS = 0x00
 REPLY_TO_SETTING = 0xF0
+# What the printer reports on its own while it prints
+PRINTING_COMPLETED = 0x01
+ERROR_OCCURRED = 0x02
+PHASE_CHANGE = 0x06
+
+# Error bits of a status packet (bytes 8 and 9), as in Brother's raster
+# command reference; the same ones the editor knows (src/lib/printer/webusb.ts)
+ERRORS_1 = [
+    (0x01, "no-roll", "There is no roll in the printer"),
+    (0x02, "roll-used-up", "The roll is used up"),
+    (0x04, "cutter-jam", "The cutter is blocked"),
+    (0x10, "in-use", "The printer is busy"),
+    (0x80, "fan", "The fan is defective"),
+]
+ERRORS_2 = [
+    (0x01, "wrong-roll", "Wrong roll: the roll in the printer is not the one the label was made for"),
+    (0x04, "transmission", "Transmission error"),
+    (0x10, "cover-open", "The cover is open"),
+    (0x40, "feed", "The label cannot be fed"),
+    (0x80, "system", "System error"),
+]
 SERIES_WITH_EXTRA_BYTE = 0x30
 
 
@@ -190,10 +214,13 @@ class KernelChannel:
             sys.exit("The printer does not answer. Is it switched on?")
 
     def write(self, data):
+        # The printer takes a long job at the pace it prints it: the time
+        # limit is for a standstill, not for the whole job
         deadline = time.monotonic() + TIMEOUT_MS / 1000
         while data:
             try:
                 data = data[os.write(self.fd, data):]
+                deadline = time.monotonic() + TIMEOUT_MS / 1000
             except BlockingIOError:
                 if time.monotonic() > deadline:
                     sys.exit("The printer does not take data")
@@ -249,27 +276,89 @@ def command_print(wanted):
 
 def reply(channel, kind, seconds=3):
     """
-    The printer's next message of this kind (byte 18), or None. The printer
+    The printer's next message of this kind (byte 18; or one of several kinds), or None. The printer
     also reports on its own, when a label starts and when it is finished, and
     nobody collects that after a print job. Such messages are skipped: byte 30
     of an ordinary status is 0, which would read as "never switch off".
     """
+    kinds = kind if isinstance(kind, tuple) else (kind,)
     buffer = b""
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         buffer += channel.read(0.3)
         while len(buffer) >= REPLY_LENGTH:
             packet, buffer = buffer[:REPLY_LENGTH], buffer[REPLY_LENGTH:]
-            if packet[0] == 0x80 and packet[1] == REPLY_LENGTH and packet[18] == kind:
+            if packet[0] == 0x80 and packet[1] == REPLY_LENGTH and packet[18] in kinds:
                 return packet
     return None
 
 
-def printer_series(channel):
-    """Ask for the status: shows that the printer listens, and which series it is."""
-    # Throw away anything the printer said earlier and nobody collected
+def drain(channel):
+    """Throw away anything the printer said earlier and nobody collected."""
     while channel.read(0.15):
         pass
+
+
+def errors_of(packet):
+    found = [{"code": code, "message": message} for mask, code, message in ERRORS_1 if packet[8] & mask]
+    found += [{"code": code, "message": message} for mask, code, message in ERRORS_2 if packet[9] & mask]
+    if not found and (packet[8] or packet[9] or packet[18] == ERROR_OCCURRED):
+        found.append({"code": "unknown", "message": "Unknown printer error (code %x/%x)" % (packet[8], packet[9])})
+    return found
+
+
+def command_status(printer):
+    channel = open_channel(printer)
+    try:
+        drain(channel)
+        channel.write(CLEAR + STATUS_REQUEST)
+        packet = reply(channel, (REPLY_TO_STATUS, ERROR_OCCURRED))
+    finally:
+        channel.close()
+    if packet is None:
+        sys.exit("The printer does not answer. Is it switched on?")
+    # 0A/0B: continuous tape / die-cut labels; the QL-800 series says 4A/4B
+    kind = {0x0A: "continuous", 0x4A: "continuous", 0x0B: "die-cut", 0x4B: "die-cut"}.get(packet[11])
+    json.dump({
+        "media": None if kind is None or packet[10] == 0 else {"widthMm": packet[10], "lengthMm": packet[17], "type": kind},
+        "errors": errors_of(packet),
+    }, sys.stdout)
+
+
+def command_job(printer, copies, seconds):
+    """
+    Print one label several times. The printer reports when a label is done,
+    or what stopped it; the next copy is only sent after that.
+    """
+    data = sys.stdin.buffer.read()
+    if not 1 <= copies <= 500 or not 1 <= seconds <= 600 or not data:
+        sys.exit(__doc__)
+    channel = open_channel(printer)
+    printed = 0
+    errors = []
+    heard = False
+    try:
+        drain(channel)
+        while printed < copies and not errors:
+            channel.write(data)
+            packet = reply(channel, (PRINTING_COMPLETED, ERROR_OCCURRED), seconds)
+            if packet is None:
+                break
+            heard = True
+            if packet[18] == ERROR_OCCURRED:
+                errors = errors_of(packet)
+                break
+            printed += 1
+            # After a label the printer says that it is ready for the next
+            reply(channel, (PHASE_CHANGE,), 1.5)
+    finally:
+        channel.close()
+    json.dump({"printed": printed, "confirmed": printed == copies, "heard": heard, "errors": errors}, sys.stdout)
+
+
+def printer_series(channel):
+    """Ask for the status: shows that the printer listens, and which series it is."""
+    drain(channel)
     channel.write(CLEAR + STATUS_REQUEST)
     status = reply(channel, REPLY_TO_STATUS)
     if status is None:
@@ -317,6 +406,10 @@ def main():
             command_list()
         elif command == "print":
             command_print(arguments[1] if len(arguments) > 1 else None)
+        elif command == "status" and len(arguments) == 2:
+            command_status(arguments[1])
+        elif command == "job" and len(arguments) == 4:
+            command_job(arguments[1], int(arguments[2]), float(arguments[3]))
         elif command == "setting" and len(arguments) >= 3:
             command_setting(arguments[1], arguments[2], arguments[3] if len(arguments) > 3 else None)
         else:

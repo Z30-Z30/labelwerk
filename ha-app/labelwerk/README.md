@@ -11,6 +11,8 @@ QR codes, print them, and label your Home Assistant devices.
   print jobs on to another installation that has the printer (option **Print server**).
 - **18 printer models** from the QL-500 to the QL-1115NWB; tested with a QL-700
   ([list](https://github.com/Z30-Z30/labelwerk/blob/main/docs/printers.md)).
+- **Prints from automations:** an API (and an MCP server for AI assistants) takes a heading, text, a QR code or a
+  barcode and prints the label ([how](https://github.com/Z30-Z30/labelwerk/blob/main/docs/api.md)).
 - **35 templates**, saved labels in tabs, a scanner for existing codes, more than 80 code types.
 - **Works on a phone**, also in the Home Assistant app.
 - German, English, French, Italian, Spanish, Portuguese, Dutch and Japanese.

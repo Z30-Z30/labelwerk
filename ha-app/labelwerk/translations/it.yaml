@@ -8,5 +8,8 @@ configuration:
   direct_access:
     name: "Accesso diretto senza login"
     description: "Rispondi anche sulla porta impostata in «Rete». Su questo indirizzo non c'è alcun login: chiunque nella tua rete può aprire l'editor, leggere l'elenco dei dispositivi e stampare."
+  api_token:
+    name: "Token API"
+    description: "Per altri software che stampano etichette tramite l'API (/api/v1) o il server MCP (/mcp): script, automazioni, assistenti IA. Ogni richiesta deve contenere questo token; scegli un testo lungo e casuale. Home Assistant stesso raggiunge l'API all'indirizzo http://<nome host di questa app>:8080 (il nome host si trova nella scheda Info); per altri dispositivi imposta una porta in Rete. Lascia vuoto se non usi l'API."
 network:
-  8080/tcp: "Interfaccia web (accesso diretto, senza login)"
+  8080/tcp: "API per etichette e accesso diretto all'editor (senza accesso)"

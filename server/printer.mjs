@@ -12,7 +12,9 @@
  *      passed into the container for that.
  *
  * The printer's own settings (auto power-off) need its answers as well; that
- * conversation always goes through usbprint.py and is USB only.
+ * conversation always goes through usbprint.py and is USB only. The same goes
+ * for the label API (server/api.mjs), which asks a USB printer for its roll
+ * and waits for it to say how a print went.
  */
 import fsp from 'node:fs/promises'
 import path from 'node:path'
@@ -54,12 +56,12 @@ async function kernelPrinters() {
 }
 
 /** Run the USB helper; resolves with its output, rejects with its error text */
-function usbHelper(args, input) {
+function usbHelper(args, input, timeoutMs = 60_000) {
   return new Promise((resolve, reject) => {
     const child = spawn('python3', [USB_HELPER, ...args], { stdio: ['pipe', 'pipe', 'pipe'] })
     let out = ''
     let err = ''
-    const timer = setTimeout(() => child.kill('SIGKILL'), 60_000)
+    const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs)
     // The helper says what went wrong in its last line
     child.stdout.on('data', chunk => { out += chunk })
     child.stderr.on('data', chunk => { err += chunk })
@@ -248,7 +250,10 @@ async function choosePrinter(wanted, env) {
   if (printers.length === 0) {
     throw Object.assign(new Error('No printer found on the server (is the USB printer switched on and passed into the container?)'), { status: 503, code: 'no-printer' })
   }
-  const printer = !wanted || wanted === 'auto' ? printers[0] : printers.find(candidate => candidate.path === wanted)
+  const printer = !wanted || wanted === 'auto'
+    ? printers[0]
+    : printers.find(candidate => candidate.path === wanted)
+      ?? printers.find(candidate => candidate.name.toLowerCase() === String(wanted).toLowerCase())
   if (!printer) {
     throw Object.assign(new Error(`Unknown printer: ${wanted}`), { status: 400, code: 'unknown-printer' })
   }
@@ -266,7 +271,86 @@ function oneAtATime(task) {
 
 /** Send a print job */
 export function printRaw(data, wanted = 'auto', env = process.env) {
-  return oneAtATime(() => sendJob(data, wanted, env))
+  return oneAtATime(async () => {
+    const printer = await choosePrinter(wanted, env)
+    await sendJob(data, printer)
+    return printer
+  })
+}
+
+/** The printer a request means: see `choosePrinter`; a printer's name does as well */
+export function findPrinter(wanted = 'auto', env = process.env) {
+  return choosePrinter(wanted, env)
+}
+
+// A job that was only handed over (`printRaw`) may still be printing when the
+// next request arrives. A question in the middle of it would disturb the
+// printer, so questions wait for about as long as that job takes.
+let busyUntil = 0
+const HANDOVER_BYTES_PER_MS = 50
+
+async function whenQuiet() {
+  const wait = busyUntil - Date.now()
+  if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait))
+}
+
+/** Does the printer answer questions? Only one that is plugged in does (not a file that stands in for one). */
+async function answers(printer) {
+  if (printer.kind === 'network') return false
+  if (printer.path.startsWith('usb:')) return true
+  try {
+    return (await fsp.stat(printer.path)).isCharacterDevice()
+  } catch {
+    return false
+  }
+}
+
+/**
+ * What the printer says about itself: `{ media, errors }` with the roll it
+ * holds (`null` without one), or `status: null` for a printer that cannot be
+ * asked (network).
+ */
+export function printerStatus(wanted = 'auto', env = process.env) {
+  return oneAtATime(async () => {
+    const printer = await choosePrinter(wanted, env)
+    if (!await answers(printer)) return { printer, status: null }
+    await whenQuiet()
+    try {
+      return { printer, status: JSON.parse(await usbHelper(['status', printer.path])) }
+    } catch (error) {
+      throw Object.assign(new Error(error?.message || 'The printer does not answer. Is it switched on?'), { status: 503, code: 'no-answer' })
+    }
+  })
+}
+
+const NETWORK_BATCH_BYTES = 8 * 1024 * 1024
+
+/**
+ * Print one label `copies` times and report how it went:
+ * `{ printer, printed, confirmed, errors }`. A USB printer says when each
+ * label is done or what stopped it. A network printer just gets the data:
+ * `confirmed` is false then and `printed` is null.
+ */
+export function printLabels(data, wanted = 'auto', { copies = 1, secondsPerCopy = 30 } = {}, env = process.env) {
+  return oneAtATime(async () => {
+    const printer = await choosePrinter(wanted, env)
+    if (await answers(printer)) {
+      await whenQuiet()
+      let answer
+      try {
+        answer = JSON.parse(await usbHelper(['job', printer.path, String(copies), String(secondsPerCopy)], data, (copies * (secondsPerCopy + 2) + 30) * 1000))
+      } catch (error) {
+        throw Object.assign(new Error(error?.message || 'The printer does not answer. Is it switched on?'), { status: 502, code: 'print-failed' })
+      }
+      return { printer, ...answer }
+    }
+    const perConnection = Math.max(1, Math.floor(NETWORK_BATCH_BYTES / data.length))
+    for (let done = 0; done < copies; done += perConnection) {
+      const count = Math.min(perConnection, copies - done)
+      await sendJob(Buffer.concat(Array.from({ length: count }, () => data)), printer)
+    }
+    return { printer, printed: null, confirmed: false, errors: [] }
+  })
 }
 
 /** Times the printer may wait before it switches itself off, in minutes (0 = never) */
@@ -293,16 +377,15 @@ export function printerSettings(wanted = 'auto', change = null, env = process.en
   })
 }
 
-async function sendJob(data, wanted, env) {
-  const printer = await choosePrinter(wanted, env)
-
+async function sendJob(data, printer) {
   if (printer.kind === 'network') {
     await sendOverNetwork(printer, data)
-    return printer
+    return
   }
+  busyUntil = Date.now() + Math.min(30_000, 2000 + data.length / HANDOVER_BYTES_PER_MS)
   if (printer.path.startsWith('usb:')) {
     await usbHelper(['print', printer.path], data)
-    return printer
+    return
   }
   let handle
   try {
@@ -321,5 +404,4 @@ async function sendJob(data, wanted, env) {
   } finally {
     await handle.close()
   }
-  return printer
 }

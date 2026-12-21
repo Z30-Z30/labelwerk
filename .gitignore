@@ -32,3 +32,6 @@ dist-ssr
 
 # Local test build of the Home Assistant app (ha-app/make-local.sh)
 ha-app/local/
+
+# Built by "npm run build" for the label API (vite.server.config.ts)
+server/core/

@@ -21,6 +21,7 @@
   <Screenshot>https://raw.githubusercontent.com/Z30-Z30/labelwerk/main/docs/screenshots/device-labels.png</Screenshot>
   <Screenshot>https://raw.githubusercontent.com/Z30-Z30/labelwerk/main/docs/screenshots/printer-settings.png</Screenshot>
   <Changes>### 2026-12-21
+- New: an API and an MCP server, so that other software can print labels (scripts, Home Assistant automations, AI assistants). Optional API token in the template
 - Auto power-off: more careful conversation with the printer, checked on a QL-700; also in the print mode WebUSB (direct)
 - Network printers (LAN / Wi-Fi): enter the address under Settings, Printer, or list them in the template
 - All 18 QL models get their own print job, including the wide and the black/red models; list under Settings, Printer
@@ -38,6 +39,7 @@
   <Config Name="Printer (USB)" Target="/dev/usb" Default="/dev/usb" Mode="rw" Description="Holds the printer as lp0 once it is switched on. Leave as it is." Type="Path" Display="always" Required="false" Mask="false">/dev/usb</Config>
   <Config Name="USB bus (fallback)" Target="/dev/bus/usb" Default="/dev/bus/usb" Mode="rw" Description="Only used when the server does not create /dev/usb/lp0" Type="Path" Display="advanced" Required="false" Mask="false">/dev/bus/usb</Config>
   <Config Name="Network printers" Target="NETWORK_PRINTERS" Default="" Mode="" Description="Optional, for printers with LAN or Wi-Fi: addresses separated by commas, each as address or Name=address. For example Office=192.168.1.50" Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="API token" Target="API_TOKEN" Default="" Mode="" Description="Optional, for other software that prints through the API (/api/v1) or the MCP server (/mcp): it then has to send this token. Empty: the API is as open as the editor itself" Type="Variable" Display="always" Required="false" Mask="true"></Config>
   <Config Name="Home Assistant: address" Target="HA_URL" Default="" Mode="" Description="Optional, for device labels. For example http://192.168.1.10:8123 (as the server reaches it)" Type="Variable" Display="always" Required="false" Mask="false"></Config>
   <Config Name="Home Assistant: token" Target="HA_TOKEN" Default="" Mode="" Description="Long-lived access token (Home Assistant: profile, Security)" Type="Variable" Display="always" Required="false" Mask="true"></Config>
   <Config Name="Home Assistant: address for phones" Target="HA_PUBLIC_URL" Default="" Mode="" Description="Optional: address used for links in QR codes, if it differs from the one above" Type="Variable" Display="advanced" Required="false" Mask="false"></Config>

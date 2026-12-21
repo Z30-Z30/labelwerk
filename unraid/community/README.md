@@ -39,6 +39,7 @@ wget -O /boot/config/plugins/dockerMan/templates-user/my-labelwerk.xml \
 | Web interface | The port of the editor. 8080 is often taken on Unraid; any free port works, for example 8480. |
 | Printer (USB) | Leave `/dev/usb`. The printer appears there as `lp0` once it is switched on, so it may be off when the container starts. |
 | Network printers | Optional, for printers with LAN or Wi-Fi: their addresses, separated by commas, each `address` or `Name=address`, for example `Office=192.168.1.50`. A single printer can also be entered in the app itself. |
+| API token | Optional, for other software that prints through the API or the MCP server: it then has to send this token. Empty: the API is as open as the editor itself. |
 | Home Assistant: address | Optional, for device labels: the address as the server reaches Home Assistant, for example `http://192.168.1.10:8123`. |
 | Home Assistant: token | Optional: a long-lived access token (Home Assistant: your profile → Security). It stays on the server. |
 | Extra Parameters | Leave the two `--device-cgroup-rule` entries. They let the container open USB printers (character device classes 180 and 189) and nothing else; the container is not privileged. |
@@ -63,6 +64,20 @@ Auto power-off** choose **Never switch off** and press **Save in the printer**; 
   and MAC address and a QR code. Labelwerk only reads from Home Assistant.
 - Home Assistant OS users can also install Labelwerk as an app with its own sidebar entry and let it print on this
   container's printer: https://github.com/Z30-Z30/labelwerk-ha-app
+
+### Printing from other software
+
+Scripts, Home Assistant automations and AI assistants can print without the editor, through the API (`/api/v1`) and
+the MCP server (`/mcp`) of the same address:
+
+```sh
+curl -X POST http://<address-of-the-server>:8480/api/v1/print \
+  -H "Content-Type: application/json" \
+  -d '{"title": "Router", "text": "192.168.1.1", "qr": "http://192.168.1.1"}'
+```
+
+Labelwerk lays the label out for the roll in the printer and prints it. All fields and examples:
+[Printing from other software](https://github.com/Z30-Z30/labelwerk/blob/main/docs/api.md).
 
 ### Good to know
 

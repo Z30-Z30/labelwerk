@@ -8,5 +8,8 @@ configuration:
   direct_access:
     name: "Direktzugriff ohne Anmeldung"
     description: "Auch über den Port antworten, der unter «Netzwerk» eingestellt ist. Auf dieser Adresse gibt es keine Anmeldung: Jeder in deinem Netz kann den Editor öffnen, die Geräteliste lesen und drucken."
+  api_token:
+    name: "API-Token"
+    description: "Für andere Software, die über die API (/api/v1) oder den MCP-Server (/mcp) Etiketten druckt: Skripte, Automationen, KI-Assistenten. Jede Anfrage muss dieses Token mitschicken; wähle einen langen, zufälligen Text. Home Assistant selbst erreicht die API unter http://<Hostname dieser App>:8080 (der Hostname steht im Reiter «Info»); für andere Geräte stellst du unter «Netzwerk» einen Port ein. Leer lassen, wenn du die API nicht nutzt."
 network:
-  8080/tcp: "Weboberfläche (Direktzugriff, ohne Anmeldung)"
+  8080/tcp: "Etiketten-API und Direktzugriff auf den Editor (ohne Anmeldung)"

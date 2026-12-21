@@ -1,3 +1,18 @@
+## 0.4.0
+
+- **An API for other software:** scripts, automations and other programs can print labels without the editor. Send a
+  heading, text, a QR code, a barcode or a picture to `/api/v1/print`; Labelwerk lays the label out, fits it to the roll
+  in the printer and prints it. `/api/v1/preview` returns the label as a picture instead.
+- **An MCP server for AI assistants** at `/mcp`, with tools to list the printers, preview a label and print it.
+- **Before printing, the printer is asked** (USB) whether it is ready and which roll it holds. A label for another roll,
+  an open cover or an empty roll is answered with a message instead of a red light, and the answer says whether the
+  label really came out. Checked on a QL-700.
+- New option **API token**: the API and the MCP server then only answer requests that carry it. Inside Home Assistant
+  the API is closed to other machines until a token is set.
+- How to use it, with a ready-made `rest_command` for automations:
+  [Printing from other software](https://github.com/Z30-Z30/labelwerk/blob/main/docs/api.md).
+- Update the installation that has the printer as well, if print jobs are passed on to another one.
+
 ## 0.3.1
 
 - **Auto power-off, checked on a real QL-700:** the printer takes the value, reports it back and keeps it through

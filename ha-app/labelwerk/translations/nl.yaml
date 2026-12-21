@@ -8,5 +8,8 @@ configuration:
   direct_access:
     name: "Directe toegang zonder aanmelding"
     description: "Antwoord ook op de poort die onder “Netwerk” is ingesteld. Op dit adres is er geen aanmelding: iedereen in je netwerk kan de editor openen, de apparatenlijst lezen en afdrukken."
+  api_token:
+    name: "API-token"
+    description: "Voor andere software die via de API (/api/v1) of de MCP-server (/mcp) labels afdrukt: scripts, automatiseringen, AI-assistenten. Elk verzoek moet dit token meesturen; kies een lange, willekeurige tekst. Home Assistant zelf bereikt de API op http://<hostnaam van deze app>:8080 (de hostnaam staat op het tabblad Info); stel voor andere apparaten een poort in onder Netwerk. Laat leeg als je de API niet gebruikt."
 network:
-  8080/tcp: "Webinterface (directe toegang, zonder aanmelding)"
+  8080/tcp: "Label-API en directe toegang tot de editor (zonder aanmelden)"

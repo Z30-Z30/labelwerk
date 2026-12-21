@@ -8,5 +8,8 @@ configuration:
   direct_access:
     name: "Acesso direto sem autenticação"
     description: "Responder também na porta definida em “Rede”. Neste endereço não há autenticação: qualquer pessoa na tua rede pode abrir o editor, ler a lista de dispositivos e imprimir."
+  api_token:
+    name: "Token da API"
+    description: "Para outro software que imprime etiquetas através da API (/api/v1) ou do servidor MCP (/mcp): scripts, automações, assistentes de IA. Cada pedido tem de incluir este token; escolha um texto longo e aleatório. O próprio Home Assistant chega à API em http://<nome de anfitrião desta aplicação>:8080 (o nome de anfitrião está no separador Informação); para outros dispositivos, defina uma porta em Rede. Deixe vazio se não utilizar a API."
 network:
-  8080/tcp: "Interface web (acesso direto, sem autenticação)"
+  8080/tcp: "API de etiquetas e acesso direto ao editor (sem início de sessão)"

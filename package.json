@@ -1,12 +1,12 @@
 {
   "name": "labelwerk",
   "private": true,
-  "version": "0.3.1",
+  "version": "0.4.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host",
     "dev:https": "vite --host --mode https",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && vite build -c vite.server.config.ts",
     "lint": "eslint .",
     "preview": "vite preview",
     "server": "node server/index.mjs"
@@ -22,9 +22,11 @@
     "@fontsource/roboto": "^5.2.10",
     "@fontsource/roboto-mono": "^5.2.8",
     "@fontsource/source-code-pro": "^5.2.7",
+    "@resvg/resvg-wasm": "^2.6.2",
     "@tailwindcss/vite": "^4.2.2",
     "bwip-js": "^4.9.0",
     "fabric": "^7.2.0",
+    "inter-ui": "3.19.3",
     "lucide-react": "^1.7.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",

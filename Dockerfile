@@ -16,7 +16,8 @@ ENV NODE_ENV=production PORT=8080
 LABEL io.hass.type="addon"
 WORKDIR /app
 COPY --from=build /app/dist ./dist
-COPY server ./server
+# With server/core, which the build makes: what the label API shares with the editor
+COPY --from=build /app/server ./server
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s \
   CMD wget -qO- "http://127.0.0.1:${PORT}/health" > /dev/null || exit 1

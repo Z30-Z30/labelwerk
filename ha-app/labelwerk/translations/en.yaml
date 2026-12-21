@@ -8,5 +8,8 @@ configuration:
   direct_access:
     name: "Direct access without sign-in"
     description: "Also answer on the port set under Network. There is no sign-in on that address: everyone in your network can open the editor, read the device list and print."
+  api_token:
+    name: "API token"
+    description: "For other software that prints labels through the API (/api/v1) or the MCP server (/mcp): scripts, automations, AI assistants. Each request has to carry this token; choose a long, random text. Home Assistant itself reaches the API at http://<hostname of this app>:8080 (the hostname is on the Info tab); for other machines, set a port under Network. Leave empty if you do not use the API."
 network:
-  8080/tcp: "Web interface (direct access, no sign-in)"
+  8080/tcp: "Label API, and the editor's direct access (no sign-in)"

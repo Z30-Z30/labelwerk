@@ -8,5 +8,8 @@ configuration:
   direct_access:
     name: "Acceso directo sin inicio de sesión"
     description: "Responder también en el puerto configurado en «Red». En esta dirección no hay inicio de sesión: cualquiera en tu red puede abrir el editor, leer la lista de dispositivos e imprimir."
+  api_token:
+    name: "Token de la API"
+    description: "Para otros programas que imprimen etiquetas a través de la API (/api/v1) o del servidor MCP (/mcp): scripts, automatizaciones, asistentes de IA. Cada petición debe llevar este token; elige un texto largo y aleatorio. El propio Home Assistant llega a la API en http://<nombre de host de esta aplicación>:8080 (el nombre de host está en la pestaña Información); para otros equipos, define un puerto en Red. Déjalo vacío si no usas la API."
 network:
-  8080/tcp: "Interfaz web (acceso directo, sin inicio de sesión)"
+  8080/tcp: "API de etiquetas y acceso directo al editor (sin inicio de sesión)"

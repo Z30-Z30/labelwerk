@@ -82,6 +82,44 @@ at the bottom, two fingers zoom and move the view, and the settings are behind t
 | `print_server` | empty | Address of another installation of the editor that has the printer. Empty: the printer is plugged into the Home Assistant device. |
 | `network_printers` | empty | Printers with LAN or Wi-Fi, separated by commas, each `address` or `Name=address`, for example `Office=192.168.1.50`. |
 | `direct_access` | off | Also answer on the port set under **Network**. That address has no sign-in: everyone in your network can open the editor, read the device list and print. |
+| `api_token` | empty | For other software that prints labels through the API or the MCP server: each request has to carry this token. Empty: the API answers nobody but Home Assistant itself. |
+
+## Printing from automations and other software
+
+Labelwerk can print without the editor: an automation, a script or an AI assistant sends a heading, text, a QR code
+or a barcode, and Labelwerk lays the label out for the roll in the printer.
+
+1. On the **Configuration** tab, set **API token** to a long random text and restart the app.
+2. Look up the app's **Hostname** on the **Info** tab (it looks like `a1b2c3d4-labelwerk`).
+3. Add this to `configuration.yaml`, and the token to `secrets.yaml` as `labelwerk_token: "Bearer YOUR-TOKEN"`:
+
+```yaml
+rest_command:
+  print_label:
+    url: http://a1b2c3d4-labelwerk:8080/api/v1/print
+    method: post
+    content_type: application/json
+    headers:
+      Authorization: !secret labelwerk_token
+    payload: >-
+      {{ {"title": title | default(""), "text": text | default(""), "qr": qr | default("")} | to_json }}
+```
+
+After a restart of Home Assistant, the action `rest_command.print_label` prints a label:
+
+```yaml
+action: rest_command.print_label
+data:
+  title: Plum jam
+  text: December 2026
+```
+
+Other machines in your network reach the API once the port has a number under **Network** on the **Configuration**
+tab; the editor stays closed on that port. With a **Print server** set, API requests are passed on to it like print
+jobs: use the same token there, and Labelwerk 0.4.0 or newer.
+
+All fields, the answers and the MCP server for AI assistants:
+[Printing from other software](https://github.com/Z30-Z30/labelwerk/blob/main/docs/api.md).
 
 ## Your labels
 

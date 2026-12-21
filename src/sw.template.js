@@ -5,7 +5,7 @@ const SHELL_CACHE = `ptouch-shell-${VERSION}`
 const RUNTIME_CACHE = 'ptouch-runtime'
 
 // Never cached: live data from the server (Home Assistant, printer)
-const LIVE = /\/(api\/|print$|status$|devices$|health$|printer-settings$)/
+const LIVE = /\/(api\/|mcp$|print$|status$|devices$|health$|printer-settings$)/
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

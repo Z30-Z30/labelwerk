@@ -8,5 +8,8 @@ configuration:
   direct_access:
     name: "Accès direct sans connexion"
     description: "Répondre aussi sur le port défini sous « Réseau ». Cette adresse n'exige aucune connexion : toute personne de ton réseau peut ouvrir l'éditeur, lire la liste des appareils et imprimer."
+  api_token:
+    name: "Jeton d'API"
+    description: "Pour les autres logiciels qui impriment des étiquettes via l'API (/api/v1) ou le serveur MCP (/mcp) : scripts, automatisations, assistants IA. Chaque requête doit contenir ce jeton ; choisissez un texte long et aléatoire. Home Assistant lui-même atteint l'API à l'adresse http://<nom d'hôte de cette application>:8080 (le nom d'hôte figure dans l'onglet Info) ; pour les autres appareils, définissez un port sous Réseau. Laissez vide si vous n'utilisez pas l'API."
 network:
-  8080/tcp: "Interface web (accès direct, sans connexion)"
+  8080/tcp: "API d'étiquettes et accès direct à l'éditeur (sans connexion)"

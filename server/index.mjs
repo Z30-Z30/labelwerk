@@ -6,6 +6,8 @@
  *   - /print, /printer-settings …
  *                 print bridge for a printer plugged into this machine,
  *                 or passed on to another installation that has the printer
+ *   - /api/v1/…, /mcp
+ *                 lets other software print labels (server/api.mjs)
  *
  * Configuration (environment):
  *   PORT            port to listen on (default 8080)
@@ -21,6 +23,8 @@
  *                   print jobs are passed on to it
  *   INGRESS         "true" inside Home Assistant: only the Supervisor may connect …
  *   DIRECT_ACCESS   … unless this is "true" as well
+ *   API_TOKEN       optional: the label API (/api/v1, /mcp) then only answers
+ *                   requests that carry this token
  */
 import http from 'node:http'
 import fsp from 'node:fs/promises'
@@ -30,6 +34,7 @@ import { promisify } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import { haConnection, fetchRegistries, buildDeviceList } from './homeassistant.mjs'
 import { listPrinters, printRaw, printerSettings, checkPrinter, configuredNetworkPrinters, AUTO_POWER_OFF_MINUTES } from './printer.mjs'
+import { isApiPath, handleApi, apiProtected } from './api.mjs'
 
 const gzip = promisify(zlib.gzip)
 const PORT = Number(process.env.PORT ?? 8080)
@@ -185,7 +190,15 @@ async function handle(req, res) {
 
   if (route === 'GET /health') return sendJson(res, 200, { ok: true })
 
-  if (INGRESS_ONLY && !SUPERVISOR.has((req.socket.remoteAddress ?? '').replace(/^::ffff:/, ''))) {
+  const fromSupervisor = SUPERVISOR.has((req.socket.remoteAddress ?? '').replace(/^::ffff:/, ''))
+
+  // The label API has its own rules for who may use it: with its token it is
+  // open to other machines even where the editor is not
+  if (isApiPath(pathname)) {
+    return handleApi(req, res, { pathname, search, searchParams, fromSupervisor, ingressOnly: INGRESS_ONLY, printServer: PRINT_SERVER })
+  }
+
+  if (INGRESS_ONLY && !fromSupervisor) {
     res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' })
       .end('Open the editor inside Home Assistant, or switch on "Direct access" in the app\'s configuration.')
     return
@@ -270,6 +283,9 @@ server.listen(PORT, () => {
   console.log(PRINT_SERVER
     ? `Printer: jobs are passed on to ${PRINT_SERVER}`
     : `Printer: plugged into this machine (USB)${networkPrinters.length ? `, or in the network: ${networkPrinters.map(printer => printer.path).join(', ')}` : ''}`)
+  console.log(`Label API: /api/v1 and /mcp, ${apiProtected
+    ? 'with the API token'
+    : INGRESS_ONLY ? 'through Home Assistant only (no API token is set)' : 'open to whoever reaches this server (no API token is set)'}`)
 })
 
 for (const signal of ['SIGTERM', 'SIGINT']) {

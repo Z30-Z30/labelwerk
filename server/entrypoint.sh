@@ -14,6 +14,7 @@ if [ -f "$OPTIONS" ]; then
   export DIRECT_ACCESS="$(opt direct_access false)"
   export PRINT_SERVER="$(opt print_server "")"
   export NETWORK_PRINTERS="$(opt network_printers "")"
+  export API_TOKEN="$(opt api_token "")"
 fi
 
 if [ "$(id -u)" = "0" ]; then

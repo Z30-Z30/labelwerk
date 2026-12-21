@@ -11,6 +11,8 @@ A label editor for Brother QL label printers that runs in the browser: text, pic
   and a QR code.
 - **Scanner**: reads existing codes (QR, Data Matrix, Aztec, PDF417, EAN/UPC, Code 128 and more) at any angle, from the
   camera or a photo. Runs in the browser; no picture leaves the device.
+- **For other software**: an [API and an MCP server](docs/api.md) print labels from scripts, Home Assistant
+  automations and AI assistants: send a heading, text, a QR code or a barcode, and it comes out of the printer.
 - **Works without a connection** once loaded; labels are saved in the browser.
 - **Eight languages**: German, English, French, Italian, Spanish, Portuguese, Dutch, Japanese.
 
@@ -60,7 +62,8 @@ The packaging lives in [ha-app/](ha-app/README.md) and [unraid/](unraid/README.m
 
 `server/index.mjs` is a small Node server without dependencies. It serves the built app, lists Home Assistant's devices
 for device labels (read-only) and takes print jobs for a printer on its machine or in the network, or passes them on
-to another installation that has the printer.
+to another installation that has the printer. It also draws and prints labels on its own for other software:
+[the API and the MCP server](docs/api.md).
 
 | Variable | Meaning |
 |---|---|
@@ -71,9 +74,24 @@ to another installation that has the printer.
 | `NETWORK_PRINTERS` | Optional: printers with LAN or Wi-Fi, separated by commas, each `address` or `Name=address` |
 | `NETWORK_PRINTERS_ONLY` | Optional: `true` prints on no other network address than those ([details](docs/printers.md#network-printers-lan--wi-fi)) |
 | `PRINT_SERVER` | Optional: address of another installation that has the printer |
+| `API_TOKEN` | Optional: the label API (`/api/v1`, `/mcp`) then only answers requests that carry this token ([details](docs/api.md#who-may-use-it)) |
 
 The server has no sign-in of its own. Inside Home Assistant it only answers the Supervisor, which checks the sign-in;
 anywhere else, keep it in your own network or put a sign-in in front of it.
+
+## Printing from other software
+
+```sh
+curl -X POST http://192.168.1.20:8080/api/v1/print \
+  -H "Content-Type: application/json" \
+  -d '{"title": "Router", "text": "192.168.1.1", "qr": "http://192.168.1.1"}'
+```
+
+Labelwerk lays the label out, fits it to the roll in the printer and prints it. The same is there as tools for AI
+assistants (MCP) at `/mcp`. Fields, examples for Home Assistant and the rules for access:
+[docs/api.md](docs/api.md).
+
+![A label made by the API](docs/screenshots/api-label.png)
 
 ## Printer access in a container
 
@@ -102,9 +120,12 @@ sends that exact read and write sequence. Checked on a QL-700.
 npm install
 npm run dev      # the app on http://localhost:5173
 npm run server   # the server on http://localhost:8080 (the dev app passes /api on to it)
-npm run build    # type check and production build into dist/
+npm run build    # type check and production build into dist/, and server/core/ for the label API
 npm run lint
 ```
+
+The label API draws with the editor's own print code: `npm run build` bundles it, with the renderer and the font, into
+`server/core/` (`vite.server.config.ts`). Without that folder the server runs, and the API answers that it is not built.
 
 Texts live in `src/lib/i18n.ts` (German, the fallback) and `src/lib/locales/` (one file per language, loaded when used).
 A new language is a new file there plus an entry in `Locale`, `LOCALE_NAMES` and `LOADERS`.
